@@ -3,7 +3,7 @@ Gemfile.lock
 .sass-cache
 .jekyll-cache
 .jekyll-metadata
-vendor
+/vendor
 cheat-sheet.html
 .claude/__pycache__/
 .photo-desk/

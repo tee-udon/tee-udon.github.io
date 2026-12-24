@@ -24,7 +24,7 @@ import traceback
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ingest import (ORIENT_ROTATE, SOURCE_EXTS, exif_date, filename_date,
@@ -39,19 +39,16 @@ DRAFT_WEB = os.path.join(DESK, "web")          # <id>/<size>/photo.webp
 PREVIEW_SRC = os.path.join(DESK, "preview_source")
 PREVIEW_OUT = os.path.join(DESK, "preview_site")
 DATA_DIR = os.path.join(REPO, "_data/photography")
-PLACES_PATH = os.path.join(REPO, "_data/places.json")  # {place: neighborhood}
+PLACES_PATH = os.path.join(REPO, "_data/places.json")  # {place: {lat, lng}}, {} = off the map
+LEAFLET = os.path.join(REPO, "assets/vendor/leaflet")
 PAGE = os.path.join(REPO, "bin/photo_desk.html")
 
 PORTS = range(4310, 4330, 2)   # desk on the first free one, preview on the next
 MAX_UPLOAD = 200 * 1024 * 1024
 IDLE_EXIT = 30 * 60
 SIZES = ("600", "1600", "2560")
-# last caption parts too broad to be a neighborhood by themselves
-BROAD = re.compile(r"^(washington,? ?dc|dc|d\.c\.|massachusetts|california|"
-                   r"washington|new hampshire|new york|new york city|"
-                   r"boston|cambridge|san francisco|oakland)$", re.I)
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css",
-         ".js": "text/javascript", ".xml": "application/xml",
+         ".js": "text/javascript", ".mjs": "text/javascript", ".xml": "application/xml",
          ".xsl": "application/xml", ".webp": "image/webp",
          ".jpeg": "image/jpeg", ".jpg": "image/jpeg", ".png": "image/png",
          ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8"}
@@ -112,14 +109,58 @@ def used_places():
     return sorted(counts, key=lambda p: (-counts[p], p))
 
 
-def guess_neighborhood(place):
-    parts = [p.strip() for p in place.split(",") if p.strip()]
-    if len(parts) < 2:
-        return ""
-    keep = 1
-    while keep < len(parts) - 1 and BROAD.match(parts[-keep]):
-        keep += 1
-    return ", ".join(parts[-keep:])
+def caption_parts(place):
+    return [part.strip() for part in place.split(",") if part.strip()]
+
+
+def around(place, pins):
+    """Middle of the pinned places whose captions end like this one, or None."""
+    parts = caption_parts(place)
+    for start in range(1, len(parts)):
+        near = [pin for other, pin in pins.items() if pin and other != place
+                and caption_parts(other)[-len(parts[start:]):] == parts[start:]]
+        if near:
+            return {k: sorted(pin[k] for pin in near)[len(near) // 2]
+                    for k in ("lat", "lng")}
+    return None
+
+
+lookup_lock = threading.Lock()
+
+
+def lookup(query, near=None):
+    """First OpenStreetMap match as a pin, or None. One request a second."""
+    params = {"q": query, "format": "jsonv2", "limit": 1}
+    if near:
+        west, east = near["lng"] - .06, near["lng"] + .06
+        params.update(viewbox=f"{west},{near['lat'] + .05},{east},{near['lat'] - .05}",
+                      bounded=1)
+    request = urllib.request.Request(
+        "https://nominatim.openstreetmap.org/search?" + urlencode(params),
+        headers={"User-Agent": "photo-desk/1.0"})
+    with lookup_lock:
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                found = json.load(response)
+        except (OSError, ValueError):
+            raise DeskError("Couldn't reach OpenStreetMap to look this up. "
+                            "You can still click the map to place the pin.")
+        finally:
+            time.sleep(1)
+    return clean_pin({"lat": found[0]["lat"], "lng": found[0]["lon"]}) if found else None
+
+
+def clean_pin(pin):
+    """{lat, lng} rounded to about a metre, or {} for a place kept off the map."""
+    if not pin:
+        return {}
+    try:
+        lat, lng = float(pin["lat"]), float(pin["lng"])
+    except (KeyError, TypeError, ValueError):
+        raise DeskError("That map position isn't valid.")
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        raise DeskError("That map position isn't valid.")
+    return {"lat": round(lat, 5), "lng": round(lng, 5)}
 
 
 def safe_name(name):
@@ -175,11 +216,21 @@ class Desk:
     def original(self, photo):
         return os.path.join(ORIGINALS, photo["id"] + photo["ext"])
 
-    def neighborhood(self, place, saved=None):
-        if place in self.draft["places"]:
-            return self.draft["places"][place]
-        saved = load_places() if saved is None else saved
-        return saved.get(place, guess_neighborhood(place)) if place else ""
+    def pins(self):
+        """Saved pins with the draft's on top."""
+        return {place: pin for place, pin in
+                {**load_places(), **self.draft["places"]}.items()
+                if isinstance(pin, dict)}
+
+    def find_pin(self, place):
+        """Look a caption up; {pin} when found, else {near} to start from."""
+        place = " ".join(str(place).split())
+        if not place:
+            raise DeskError("Type a location first.")
+        with self.lock:
+            near = around(place, self.pins())
+        pin = near and lookup(caption_parts(place)[0], near)
+        return {"pin": pin or lookup(place), "near": near}
 
     def add(self, name, project, tmp, digest):
         ext = os.path.splitext(name)[1].lower()
@@ -235,15 +286,14 @@ class Desk:
         return dup
 
     def state(self):
-        sizes, saved = load_sizes(), load_places()
+        sizes = load_sizes()
         with self.lock:
-            dup = self.duplicates(sizes)
+            dup, pins = self.duplicates(sizes), self.pins()
             photos = [{**{k: p.get(k) for k in (
                 "id", "filename", "project", "location", "date", "featured",
                 "status", "w", "h")},
-                "neighborhood": self.neighborhood(p["location"], saved),
+                "pin": pins.get(p["location"]),  # None until it is placed
                 "duplicate": p["id"] in dup} for p in self.draft["photos"]]
-            draft_places = dict(self.draft["places"])
             waiting = bool(self.draft["committed"])
             publishing = dict(self.publishing)
             last = self.draft["last_project"]
@@ -251,10 +301,8 @@ class Desk:
         recent = list(dict.fromkeys(
             p["location"] for p in reversed(photos) if p["location"]))
         places = recent + [p for p in used_places() if p not in recent]
-        hoods = sorted({h for h in [*saved.values(), *draft_places.values(),
-                                    *map(guess_neighborhood, places)] if h})
         return {"photos": photos, "projects": listed, "places": places,
-                "neighborhoods": hoods, "publishing": publishing,
+                "publishing": publishing,
                 "waiting": waiting,
                 "lastProject": last if last in [p["key"] for p in listed]
                 else listed[0]["key"]}
@@ -275,17 +323,18 @@ class Desk:
                     time.strptime(changes["date"], "%Y-%m-%d")
                 except ValueError:
                     raise DeskError("That date isn't valid.")
-            for key in ("location", "neighborhood"):
-                if key in changes:
-                    changes[key] = " ".join(str(changes[key]).split())
+            if "location" in changes:
+                changes["location"] = " ".join(str(changes["location"]).split())
+            if "pin" in changes:
+                changes["pin"] = clean_pin(changes["pin"])
             for p in photos:
                 for key in ("project", "location", "date"):
                     if key in changes:
                         p[key] = str(changes[key])
                 if "featured" in changes:
                     p["featured"] = bool(changes["featured"])
-                if "neighborhood" in changes and p["location"]:
-                    self.draft["places"][p["location"]] = changes["neighborhood"]
+                if "pin" in changes and p["location"]:
+                    self.draft["places"][p["location"]] = changes["pin"]
                 if changes.get("keepBoth"):
                     self.rename(p)
             if "project" in changes:
@@ -326,6 +375,7 @@ class Desk:
             with self.lock:
                 photos = [dict(p) for p in self.draft["photos"]
                           if p["status"] == "ready"]
+                pins = self.pins()
             if not photos:
                 raise DeskError("There's nothing ready to preview yet.")
             shutil.rmtree(PREVIEW_SRC, ignore_errors=True)
@@ -340,7 +390,7 @@ class Desk:
                                     ignore=skip)
                 elif os.path.isfile(path) and not name.startswith("Gemfile"):
                     shutil.copy(path, PREVIEW_SRC)
-            for name in ("images", "journal"):
+            for name in ("images", "journal", "vendor"):
                 path = os.path.join(REPO, "assets", name)
                 if os.path.isdir(path):
                     shutil.copytree(path, os.path.join(
@@ -363,6 +413,7 @@ class Desk:
                           "a", encoding="utf-8") as fh:
                     fh.write(entry)
             write_json(os.path.join(data, "photo_sizes.json"), sizes)
+            write_json(os.path.join(data, "places.json"), pins)
             run(["bundle", "exec", "jekyll", "build", "-q", "--source",
                  PREVIEW_SRC, "--destination", PREVIEW_OUT], timeout=120)
             self.preview_names = names
@@ -477,7 +528,7 @@ class Desk:
                         before[path] = fh.read()
             copied = []
             try:
-                sizes, places = load_sizes(), load_places()
+                sizes, places, pins = load_sizes(), load_places(), self.pins()
                 for p in photos:
                     for size in SIZES:
                         src = os.path.join(DRAFT_WEB, p["id"], size, "photo.webp")
@@ -489,7 +540,8 @@ class Desk:
                             shutil.copyfile(src, dest)
                     sizes.setdefault(p["project"], {})[p["filename"]] = {
                         "w": p["w"], "h": p["h"]}
-                    places[p["location"]] = self.neighborhood(p["location"], places)
+                    if p["location"] in pins:
+                        places[p["location"]] = pins[p["location"]]
                     if not yaml_entry(p["project"], p["filename"], p["date"],
                                       p["location"], p["featured"]):
                         raise DeskError(f"{p['filename']} is already listed.")
@@ -610,6 +662,8 @@ class DeskHandler(Handler):
         m = re.fullmatch(r"/photo/([0-9a-f]{16})/(600|1600)", path)
         if m:
             return self.reply_file(os.path.join(DRAFT_WEB, m[1], m[2], "photo.webp"))
+        if path in ("/leaflet/leaflet.js", "/leaflet/leaflet.css"):
+            return self.reply_file(os.path.join(LEAFLET, os.path.basename(path)))
         if path == "/api/state" and self.authorized():
             desk.last_seen = time.time()
             return self.json(desk.state())
@@ -640,6 +694,8 @@ class DeskHandler(Handler):
             if url.path == "/api/edit":
                 desk.edit(body["ids"], body["changes"])
                 self.json({"ok": True})
+            elif url.path == "/api/find":
+                self.json(desk.find_pin(body["place"]))
             elif url.path == "/api/remove":
                 desk.remove(body["ids"])
                 self.json({"ok": True})

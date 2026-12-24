@@ -328,8 +328,10 @@
       }
     }
 
-    document.querySelectorAll('.photo-grid .photo-item').forEach(function(item) {
-      item.addEventListener('click', function() { open(item); });
+    // delegated, so photos added to a grid later (the map's filmstrip) work too
+    document.addEventListener('click', function(e) {
+      const item = e.target.closest('.photo-grid .photo-item');
+      if (item) open(item);
     });
 
     closeBtn.addEventListener('click', function() { close(false); });

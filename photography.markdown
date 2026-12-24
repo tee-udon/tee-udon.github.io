@@ -4,6 +4,8 @@ title: Photography Projects
 permalink: /photography/
 ---
 
+<p class="map-link"><a href="{{ '/photography/map/' | relative_url }}">See the photos on a map →</a></p>
+
 <!-- Short intro goes here. Edit freely. -->
 My parents always believed that education is the key to a successful life. I remember when my dad took me, as a young kid, to a planetarium, which forever inspired me to try to understand the enigma of space and time relativity. Or when my mom bought me expensive biology textbooks — even when she didn't have a lot herself — because she knew I was deeply interested in understanding how life worked. Because of these educational gifts they had given me, I felt that everything in life could be explained by scientific theories and mathematical equations.
 

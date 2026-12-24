@@ -1,0 +1,679 @@
+{
+ "13th St NW and U St NW, U-Street Corridor, Washington DC": {
+  "lat": 38.917,
+  "lng": -77.0296
+ },
+ "13th St NW, U-Street Corridor, Washington DC": {
+  "lat": 38.9203,
+  "lng": -77.0296
+ },
+ "14th St NW, Logan Circle, Washington DC": {
+  "lat": 38.9061,
+  "lng": -77.032
+ },
+ "20th and Valencia St, Mission District": {
+  "lat": 37.7585,
+  "lng": -122.4213
+ },
+ "21th and Valencia, Mission District": {
+  "lat": 37.7569,
+  "lng": -122.4211
+ },
+ "22nd and Fulton St, Golden Gate Park": {
+  "lat": 37.7727,
+  "lng": -122.481
+ },
+ "24th St, Mission District": {
+  "lat": 37.7524,
+  "lng": -122.4142
+ },
+ "9th Ave and Judah St, Inner Sunset": {
+  "lat": 37.762,
+  "lng": -122.4661
+ },
+ "Alamo Square, Western Addition": {
+  "lat": 37.7764,
+  "lng": -122.4347
+ },
+ "Alemany Farm, Bernal Heights": {
+  "lat": 37.7331,
+  "lng": -122.4197
+ },
+ "Alta Plaza Park, Pacific Heights": {
+  "lat": 37.7912,
+  "lng": -122.4377
+ },
+ "Archives-Navy Memorial-Penn Quarter Metro Station, Washington DC": {
+  "lat": 38.8937,
+  "lng": -77.0219
+ },
+ "Athena's, 21st St, Mission District": {
+  "lat": 37.7569,
+  "lng": -122.4211
+ },
+ "BU Bridge, Boston, Massachusetts": {
+  "lat": 42.3524,
+  "lng": -71.1107
+ },
+ "Baker Beach, the Presidio": {
+  "lat": 37.7931,
+  "lng": -122.4838
+ },
+ "Balboa Theater, Balboa St, Outer Richmond": {
+  "lat": 37.7758,
+  "lng": -122.498
+ },
+ "Bandit, Mission District": {
+  "lat": 37.7616,
+  "lng": -122.4259
+ },
+ "Bi-Rite Creamery, Mission District": {
+  "lat": 37.7616,
+  "lng": -122.4257
+ },
+ "Blondie's Bar, Valencia St, Mission District": {
+  "lat": 37.7642,
+  "lng": -122.4221
+ },
+ "Boston Common, Boston, Massachusetts": {
+  "lat": 42.355,
+  "lng": -71.0661
+ },
+ "Buchanan St, Japantown": {
+  "lat": 37.7852,
+  "lng": -122.4298
+ },
+ "Buchanan and California St, Pacific Heights": {
+  "lat": 37.7892,
+  "lng": -122.4304
+ },
+ "Buena Vista Park, Haight-Ashbury": {
+  "lat": 37.7684,
+  "lng": -122.4413
+ },
+ "Cafe Unido, 4th St NW, Union Market, Washington DC": {
+  "lat": 38.9086,
+  "lng": -76.9974
+ },
+ "California Ave Caltrain Station, Palo Alto": {
+  "lat": 37.4291,
+  "lng": -122.1421
+ },
+ "Caltrain, California": {},
+ "Cambridge St, East Cambridge, Cambridge, Massachusetts": {
+  "lat": 42.3706,
+  "lng": -71.0762
+ },
+ "Candlestick Point, Bayshore": {
+  "lat": 37.7172,
+  "lng": -122.3804
+ },
+ "Castle Island, Boston, Massachusetts": {
+  "lat": 42.3373,
+  "lng": -71.0113
+ },
+ "Charles River Esplanade, Boston, Massachusetts": {
+  "lat": 42.3587,
+  "lng": -71.0737
+ },
+ "Charlestown, Boston, Massachusetts": {
+  "lat": 42.3779,
+  "lng": -71.062
+ },
+ "Charlotte Beach, Greenpoint, Brooklyn, New York City": {
+  "lat": 40.7237,
+  "lng": -73.951
+ },
+ "City Center DC, Penn Quarter, Washington DC": {
+  "lat": 38.9005,
+  "lng": -77.0257
+ },
+ "CoDA, Stanford": {
+  "lat": 37.43,
+  "lng": -122.1718
+ },
+ "Columbus Ave, North Beach": {
+  "lat": 37.798,
+  "lng": -122.4069
+ },
+ "Crepevine, University Ave, Palo Alto": {
+  "lat": 37.447,
+  "lng": -122.161
+ },
+ "Crissy Field Beach, the Presidio": {
+  "lat": 37.8058,
+  "lng": -122.4491
+ },
+ "Crissy Field, the Presidio": {
+  "lat": 37.8046,
+  "lng": -122.4666
+ },
+ "DC Metro, Washington, DC": {},
+ "Davies Symphony Hall, Civic Center": {
+  "lat": 37.7777,
+  "lng": -122.4205
+ },
+ "Davis Square Station, Cambridge, Massachusetts": {
+  "lat": 42.3968,
+  "lng": -71.1227
+ },
+ "Discovery Walk, Stanford": {
+  "lat": 37.4311,
+  "lng": -122.1745
+ },
+ "Dolores Park Cafe, Mission District": {
+  "lat": 37.7613,
+  "lng": -122.4258
+ },
+ "Dudley Ln, Stanford": {
+  "lat": 37.4259,
+  "lng": -122.1561
+ },
+ "Duke Ellington Memorial Bridge, Adams Morgan, Washington, DC": {
+  "lat": 38.9234,
+  "lng": -77.0489
+ },
+ "Dumbarton Oaks, Georgetown, Washington DC": {
+  "lat": 38.9141,
+  "lng": -77.0635
+ },
+ "Dumbarton Oaks, Georgetown, Washington, DC": {
+  "lat": 38.9141,
+  "lng": -77.0635
+ },
+ "EV Dog Park, Stanford": {
+  "lat": 37.4259,
+  "lng": -122.1561
+ },
+ "Eastern Market, Capitol Hill, Washington DC": {
+  "lat": 38.8866,
+  "lng": -76.9965
+ },
+ "El Toro Taqueria, Valencia and 17th St, Mission District": {
+  "lat": 37.7634,
+  "lng": -122.4219
+ },
+ "Elle, Mount Pleasant St NW, Mount Pleasnt, Washington DC": {
+  "lat": 38.9319,
+  "lng": -77.0384
+ },
+ "Escondido Rd, Stanford": {
+  "lat": 37.4259,
+  "lng": -122.1561
+ },
+ "Escondido Village, Stanford": {
+  "lat": 37.4259,
+  "lng": -122.1561
+ },
+ "Exfinite Corridor, Cambridge, Massachusetts": {
+  "lat": 42.361,
+  "lng": -71.0872
+ },
+ "Fingersnaps, 20th St, Mission District": {
+  "lat": 37.7588,
+  "lng": -122.419
+ },
+ "Fire+Ice, Back Bay, Boston, Massachusetts": {
+  "lat": 42.3506,
+  "lng": -71.0725
+ },
+ "Fish With You, S B St, San Mateo": {
+  "lat": 37.567,
+  "lng": -122.3236
+ },
+ "Flatiron Institute, Flatiron, Manhattan, New York City": {
+  "lat": 40.7405,
+  "lng": -73.9906
+ },
+ "Franklin Park, Downtown, Washington DC": {
+  "lat": 38.9019,
+  "lng": -77.0308
+ },
+ "Fresh Pond Reservation, Cambridge, Massachusetts": {
+  "lat": 42.3832,
+  "lng": -71.1429
+ },
+ "Galvez Mall and Crothers Way, Stanford": {
+  "lat": 37.4267,
+  "lng": -122.1657
+ },
+ "Galvez St, Stanford": {
+  "lat": 37.4334,
+  "lng": -122.1635
+ },
+ "Ganko Ittetsu Ramen, Coolidge Corner, Brookline, Massachusetts": {
+  "lat": 42.3431,
+  "lng": -71.1236
+ },
+ "Garfield St NW and Pilgrim Rd, Cathedral Heights, Washington DC": {
+  "lat": 38.9275,
+  "lng": -77.0687
+ },
+ "Glen Canyon Park, Glen Park": {
+  "lat": 37.7404,
+  "lng": -122.442
+ },
+ "Golden Boy Pizza, North Beach": {
+  "lat": 37.7997,
+  "lng": -122.4081
+ },
+ "Grandview Park, Sunset District": {
+  "lat": 37.755,
+  "lng": -122.4724
+ },
+ "Grant Ave and Clay St, Chinatown": {
+  "lat": 37.7943,
+  "lng": -122.4063
+ },
+ "Grant Ave and Sacramento St, Chinatown": {
+  "lat": 37.7934,
+  "lng": -122.4061
+ },
+ "Half St SW, Waterfront, Washington DC": {
+  "lat": 38.8687,
+  "lng": -77.0107
+ },
+ "Heritage Park, Palo Alto": {
+  "lat": 37.4441,
+  "lng": -122.1568
+ },
+ "Irving Street and 48 Ave, Ocean Beach": {
+  "lat": 37.7622,
+  "lng": -122.5082
+ },
+ "JFK Promenade, Golden Gate Park": {
+  "lat": 37.7708,
+  "lng": -122.4716
+ },
+ "Jane Stanford Wy, Stanford": {
+  "lat": 37.4301,
+  "lng": -122.1694
+ },
+ "Killian Court, Cambridge, Massachusetts": {
+  "lat": 42.3588,
+  "lng": -71.0915
+ },
+ "Kite Hill, Castro District": {
+  "lat": 37.7583,
+  "lng": -122.4414
+ },
+ "Koch Institute, Cambridge, Massachusetts": {
+  "lat": 42.3622,
+  "lng": -71.0893
+ },
+ "L'Enfant Station, Washington, DC": {
+  "lat": 38.8849,
+  "lng": -77.0226
+ },
+ "La Boheme, California Ave, Palo Alto": {
+  "lat": 37.4263,
+  "lng": -122.1446
+ },
+ "La Taqueria, Mission District": {
+  "lat": 37.7509,
+  "lng": -122.4182
+ },
+ "Lady Falcon Coffee Club, Alamo Square, Western Addition": {
+  "lat": 37.7764,
+  "lng": -122.4347
+ },
+ "Lafayette Park, Pacific Heights": {
+  "lat": 37.7915,
+  "lng": -122.4279
+ },
+ "Lawn outside Kresge Auditorium, Cambridge, Massachusetts": {
+  "lat": 42.3582,
+  "lng": -71.0951
+ },
+ "Lincoln Blvd, the Presidio": {
+  "lat": 37.7929,
+  "lng": -122.4809
+ },
+ "Lincoln Park, Capitol Hill, Washington DC": {
+  "lat": 38.8898,
+  "lng": -76.9899
+ },
+ "Lloyd Lake, Golden Gate Park": {
+  "lat": 37.7706,
+  "lng": -122.4817
+ },
+ "Lokey Labs, Stanford": {
+  "lat": 37.4314,
+  "lng": -122.1776
+ },
+ "Longfellow Bridge, Cambridge, Massachusetts": {
+  "lat": 42.3615,
+  "lng": -71.0746
+ },
+ "Magnolia Brewing, Haight-Ashbury": {
+  "lat": 37.7703,
+  "lng": -122.4452
+ },
+ "Main Quad, Stanford University": {
+  "lat": 37.4275,
+  "lng": -122.1718
+ },
+ "Manzanita Field, Stanford": {
+  "lat": 37.4269,
+  "lng": -122.1604
+ },
+ "Manzanita Garage, Stanford": {
+  "lat": 37.4269,
+  "lng": -122.1604
+ },
+ "Marina Blvd, Marina District": {
+  "lat": 37.8055,
+  "lng": -122.4448
+ },
+ "Mass Ave and Vassar St, Cambridge, Massachusetts": {
+  "lat": 42.3601,
+  "lng": -71.0949
+ },
+ "McLaren Park, Excelsior": {
+  "lat": 37.7174,
+  "lng": -122.4175
+ },
+ "Memorial Dr and Mass Ave, Cambridge, Massachusetts": {
+  "lat": 42.3571,
+  "lng": -71.0927
+ },
+ "Memorial Dr, Cambridge, Massachusetts": {
+  "lat": 42.3618,
+  "lng": -71.0785
+ },
+ "Mission Blue, Visitacion Valley": {
+  "lat": 37.7123,
+  "lng": -122.4063
+ },
+ "Mission Dolores Park, Mission District": {
+  "lat": 37.7597,
+  "lng": -122.4271
+ },
+ "Mlk Dr and Lincoln Wy, Golden Gate Park": {
+  "lat": 37.7641,
+  "lng": -122.5094
+ },
+ "Mount Washington Cog Railway, Presidential Range, New Hampshire": {
+  "lat": 44.2741,
+  "lng": -71.3239
+ },
+ "National Mall, Washington DC": {
+  "lat": 38.8898,
+  "lng": -77.0222
+ },
+ "National Portrait Gallery, Chinatown, Washington DC": {
+  "lat": 38.8979,
+  "lng": -77.0224
+ },
+ "New York Subway, New York City": {},
+ "O2 Valley, University Ave, Palo Alto": {
+  "lat": 37.447,
+  "lng": -122.1605
+ },
+ "Oakland Harbor, Oakland": {
+  "lat": 37.7958,
+  "lng": -122.2747
+ },
+ "Ocean Beach, Outer Sunset": {
+  "lat": 37.7561,
+  "lng": -122.5102
+ },
+ "Olè, Inman Square, Cambridge, Massachusetts": {
+  "lat": 42.3741,
+  "lng": -71.1001
+ },
+ "Open City, Calvert St NW and 24th St NW, Washington DC": {
+  "lat": 38.9237,
+  "lng": -77.0524
+ },
+ "Panchita's Pupuseria, 16th and Valencia St, Mission District": {
+  "lat": 37.7647,
+  "lng": -122.4217
+ },
+ "Peak Design SF, Hayes St, Hayes Valley": {
+  "lat": 37.7765,
+  "lng": -122.4252
+ },
+ "Pine Lake Park, Parkside": {
+  "lat": 37.7365,
+  "lng": -122.4881
+ },
+ "Pine and Fillmore, Fillmore District": {
+  "lat": 37.7877,
+  "lng": -122.4337
+ },
+ "Pioneer East Meadow, Golden Gate Park": {
+  "lat": 37.7708,
+  "lng": -122.4752
+ },
+ "Politics and Prose at Union Market, Union Market Washington DC": {
+  "lat": 38.9086,
+  "lng": -76.9974
+ },
+ "Portland International Airport": {
+  "lat": 45.5871,
+  "lng": -122.5928
+ },
+ "Portsmouth Square Park, Chinatown": {
+  "lat": 37.7948,
+  "lng": -122.4054
+ },
+ "Powell St and Jackson St, Chinatown": {
+  "lat": 37.7956,
+  "lng": -122.4099
+ },
+ "Powell St, Chinatown": {
+  "lat": 37.7945,
+  "lng": -122.4097
+ },
+ "Puerto Alegre, Valencia St, Mission District": {
+  "lat": 37.7642,
+  "lng": -122.4221
+ },
+ "Queens Night Market, Corona, Queens, New York City": {
+  "lat": 40.7474,
+  "lng": -73.8516
+ },
+ "Red Line Metro, Washington DC": {},
+ "Red Window, North Beach": {
+  "lat": 37.7998,
+  "lng": -122.4092
+ },
+ "Ronald Reagan International Airport, Washington DC": {
+  "lat": 38.8513,
+  "lng": -77.0397
+ },
+ "Ronald Reagan International Airport, Washington, DC": {
+  "lat": 38.8513,
+  "lng": -77.0397
+ },
+ "Roxie Theater, 16th St, Mission District": {
+  "lat": 37.7647,
+  "lng": -122.4224
+ },
+ "Saints Peter and Paul School, Filbert St, North Beach": {
+  "lat": 37.8016,
+  "lng": -122.4102
+ },
+ "San Francisco Caltrain Station, 4th and King St, China Basin": {
+  "lat": 37.7769,
+  "lng": -122.3952
+ },
+ "San Francisco International Airport, California": {
+  "lat": 37.6225,
+  "lng": -122.384
+ },
+ "Sand Dune, Ocean Beach": {
+  "lat": 37.7507,
+  "lng": -122.5085
+ },
+ "Santa Cruz, California": {
+  "lat": 36.9646,
+  "lng": -122.0154
+ },
+ "Sightglass Coffee, 20th St, Mission District": {
+  "lat": 37.7592,
+  "lng": -122.411
+ },
+ "Simple Pleasures Cafe, Balboa St, Outer Richmond": {
+  "lat": 37.7759,
+  "lng": -122.4958
+ },
+ "Sloat Street Skate Park, Ocean Beach": {
+  "lat": 37.7354,
+  "lng": -122.5072
+ },
+ "Smithsonian Station, Washington, DC": {
+  "lat": 38.8885,
+  "lng": -77.0286
+ },
+ "Smitten Ice Cream, Valencia St and 20th St, Mission District": {
+  "lat": 37.7583,
+  "lng": -122.4214
+ },
+ "Smitten Ice Cream, Valencia St, Mission District": {
+  "lat": 37.7583,
+  "lng": -122.4214
+ },
+ "Snoqualmie Pass, Alta Mountains, Washington": {
+  "lat": 47.4254,
+  "lng": -121.4119
+ },
+ "South Sunset Soccer Fields, Outer Parkside": {
+  "lat": 37.7371,
+  "lng": -122.4984
+ },
+ "Southwest Waterfront, Washington DC": {
+  "lat": 38.8787,
+  "lng": -77.0238
+ },
+ "Stanford Hospital, Stanford": {
+  "lat": 37.4344,
+  "lng": -122.1749
+ },
+ "Stockton St, Chinatown": {
+  "lat": 37.7969,
+  "lng": -122.4085
+ },
+ "Sue Bierman Park, Financial District": {
+  "lat": 37.7961,
+  "lng": -122.396
+ },
+ "T St NW and 9th St NW, Shaw, Washington DC": {
+  "lat": 38.9156,
+  "lng": -77.024
+ },
+ "Tenleytown-AU Metro Station, Washinton DC": {
+  "lat": 38.9481,
+  "lng": -77.0793
+ },
+ "Terminal 1, San Francisco International Airport": {
+  "lat": 37.6131,
+  "lng": -122.3846
+ },
+ "The Coffee Movement, Balboa St and 19th Ave, Richmond": {
+  "lat": 37.7765,
+  "lng": -122.4777
+ },
+ "The DeLuxe, Haight St, Haight-Ashbury": {
+  "lat": 37.7698,
+  "lng": -122.4473
+ },
+ "The Drawing Room, Valencia and 16th St, Mission District": {
+  "lat": 37.7649,
+  "lng": -122.4219
+ },
+ "The Great Highway, Ocean Beach": {
+  "lat": 37.7714,
+  "lng": -122.511
+ },
+ "The Love Potion Library, Noe St, Duboce Triangle": {
+  "lat": 37.7642,
+  "lng": -122.4331
+ },
+ "The Saloon, U St NW, U-Street Corridor, Washington DC": {
+  "lat": 38.9172,
+  "lng": -77.0285
+ },
+ "The Spaniard, West Village, Manhattan, New York City": {
+  "lat": 40.7328,
+  "lng": -74.0022
+ },
+ "Tiburon Ferry, California": {
+  "lat": 37.8727,
+  "lng": -122.4557
+ },
+ "Tiburon, California": {
+  "lat": 37.8775,
+  "lng": -122.4608
+ },
+ "Tidal Basin, Washington, DC": {
+  "lat": 38.8836,
+  "lng": -77.0379
+ },
+ "Titanic Memorial, Southwest Waterfront, Washington DC": {
+  "lat": 38.8719,
+  "lng": -77.0193
+ },
+ "U Street/African-Amer Civil War Memorial/Cardozo Metro Station, Washington DC": {
+  "lat": 38.9165,
+  "lng": -77.023
+ },
+ "U-Street Corridor, Washington DC": {
+  "lat": 38.9165,
+  "lng": -77.023
+ },
+ "U-street Corridor, Washington DC": {
+  "lat": 38.9165,
+  "lng": -77.023
+ },
+ "Union Market, Washington DC": {
+  "lat": 38.9086,
+  "lng": -76.9974
+ },
+ "Union Station, East End, Washington DC": {
+  "lat": 38.8978,
+  "lng": -77.0074
+ },
+ "Valencia St and 18th St, Mission District": {
+  "lat": 37.7617,
+  "lng": -122.4216
+ },
+ "Valencia St, Mission District": {
+  "lat": 37.7599,
+  "lng": -122.4213
+ },
+ "Verve Coffee, Market and Church, Duboce Triangle": {
+  "lat": 37.7671,
+  "lng": -122.4291
+ },
+ "Washington National Cathedral, Cathedral Heights, Washington DC": {
+  "lat": 38.9306,
+  "lng": -77.0706
+ },
+ "Washington Square, North Beach": {
+  "lat": 37.8009,
+  "lng": -122.4101
+ },
+ "Waterfront Metro Station, Washington DC": {
+  "lat": 38.8764,
+  "lng": -77.0175
+ },
+ "Wellesley College, Wellesley, Massachusetts": {
+  "lat": 42.2895,
+  "lng": -71.3145
+ },
+ "Wise Son Delicatessen, 24th and Shotwell St, Mission District": {
+  "lat": 37.7525,
+  "lng": -122.4153
+ },
+ "Woodley Park-Zoo/Adams Morgan Station, Adams Morgan, Washington, DC": {
+  "lat": 38.925,
+  "lng": -77.0524
+ },
+ "Yellow Line Metro, Washington DC": {},
+ "de Young Museum, Golden Gate Park": {
+  "lat": 37.7715,
+  "lng": -122.4691
+ }
+}
