@@ -47,6 +47,14 @@
   "lat": 38.8937,
   "lng": -77.0219
  },
+ "Astoria Park, Astoria, NY": {
+  "lat": 40.77883,
+  "lng": -73.92266
+ },
+ "Astoria, NY": {
+  "lat": 40.77201,
+  "lng": -73.93027
+ },
  "Athena's, 21st St, Mission District": {
   "lat": 37.7569,
   "lng": -122.4211
@@ -112,6 +120,10 @@
   "lat": 42.3373,
   "lng": -71.0113
  },
+ "Castro St, Castro District": {
+  "lat": 37.76084,
+  "lng": -122.43499
+ },
  "Charles River Esplanade, Boston, Massachusetts": {
   "lat": 42.3587,
   "lng": -71.0737
@@ -131,6 +143,10 @@
  "CoDA, Stanford": {
   "lat": 37.43,
   "lng": -122.1718
+ },
+ "Columbus Ave and Union St, North Beach": {
+  "lat": 37.80032,
+  "lng": -122.41021
  },
  "Columbus Ave, North Beach": {
   "lat": 37.798,
@@ -161,6 +177,10 @@
   "lat": 37.4311,
   "lng": -122.1745
  },
+ "Ditmars Blvd, Astoria, NY": {
+  "lat": 40.7819,
+  "lng": -73.91886
+ },
  "Dolores Park Cafe, Mission District": {
   "lat": 37.7613,
   "lng": -122.4258
@@ -184,6 +204,10 @@
  "EV Dog Park, Stanford": {
   "lat": 37.4259,
   "lng": -122.1561
+ },
+ "EVGR B, Stanford": {
+  "lat": 37.42562,
+  "lng": -122.15723
  },
  "Eastern Market, Capitol Hill, Washington DC": {
   "lat": 38.8866,
@@ -209,6 +233,10 @@
   "lat": 42.361,
   "lng": -71.0872
  },
+ "Ferry Building, the Embarcadero": {
+  "lat": 37.79555,
+  "lng": -122.39347
+ },
  "Fingersnaps, 20th St, Mission District": {
   "lat": 37.7588,
   "lng": -122.419
@@ -224,6 +252,10 @@
  "Flatiron Institute, Flatiron, Manhattan, New York City": {
   "lat": 40.7405,
   "lng": -73.9906
+ },
+ "Fort Mason Park, Marina District": {
+  "lat": 37.80628,
+  "lng": -122.42899
  },
  "Franklin Park, Downtown, Washington DC": {
   "lat": 38.9019,
@@ -257,6 +289,14 @@
   "lat": 37.7997,
   "lng": -122.4081
  },
+ "Golden Gate Bridge North Vista Point, Marin County": {
+  "lat": 37.83271,
+  "lng": -122.47998
+ },
+ "Golden Gate Bridge, the Presidio": {
+  "lat": 37.81665,
+  "lng": -122.47825
+ },
  "Grandview Park, Sunset District": {
   "lat": 37.755,
   "lng": -122.4724
@@ -265,9 +305,21 @@
   "lat": 37.7943,
   "lng": -122.4063
  },
+ "Grant Ave and Jackson St, Chinatown": {
+  "lat": 37.79602,
+  "lng": -122.40665
+ },
  "Grant Ave and Sacramento St, Chinatown": {
   "lat": 37.7934,
   "lng": -122.4061
+ },
+ "Grant Ave, Chinatown": {
+  "lat": 37.79452,
+  "lng": -122.40637
+ },
+ "Haight St, Haight-Ashbury": {
+  "lat": 37.77066,
+  "lng": -122.44188
  },
  "Half St SW, Waterfront, Washington DC": {
   "lat": 38.8687,
@@ -276,6 +328,10 @@
  "Heritage Park, Palo Alto": {
   "lat": 37.4441,
   "lng": -122.1568
+ },
+ "Holland Tunnel, NJ": {
+  "lat": 40.72868,
+  "lng": -74.02896
  },
  "Irving Street and 48 Ave, Ocean Beach": {
   "lat": 37.7622,
@@ -321,6 +377,10 @@
   "lat": 37.7915,
   "lng": -122.4279
  },
+ "Lake Lagunita, Stanford": {
+  "lat": 37.42242,
+  "lng": -122.17605
+ },
  "Lawn outside Kresge Auditorium, Cambridge, Massachusetts": {
   "lat": 42.3582,
   "lng": -71.0951
@@ -361,9 +421,29 @@
   "lat": 37.4269,
   "lng": -122.1604
  },
+ "Mare Island Naval Shipyard, Vallejo": {
+  "lat": 38.09046,
+  "lng": -122.26617
+ },
  "Marina Blvd, Marina District": {
   "lat": 37.8055,
   "lng": -122.4448
+ },
+ "Marina Green, Marina District": {
+  "lat": 37.8066,
+  "lng": -122.43912
+ },
+ "Market St and Castro St, Castro District": {
+  "lat": 37.76727,
+  "lng": -122.42926
+ },
+ "Market St and Grove St, Tenderloin": {
+  "lat": 37.77872,
+  "lng": -122.41474
+ },
+ "Mason St, Russian Hill": {
+  "lat": 37.79976,
+  "lng": -122.41242
  },
  "Mass Ave and Vassar St, Cambridge, Massachusetts": {
   "lat": 42.3601,
@@ -385,9 +465,17 @@
   "lat": 37.7123,
   "lng": -122.4063
  },
+ "Mission Dolores Basilica, Mission District": {
+  "lat": 37.76435,
+  "lng": -122.42695
+ },
  "Mission Dolores Park, Mission District": {
   "lat": 37.7597,
   "lng": -122.4271
+ },
+ "Mission St, SoMA": {
+  "lat": 37.77746,
+  "lng": -122.41316
  },
  "Mlk Dr and Lincoln Wy, Golden Gate Park": {
   "lat": 37.7641,
@@ -405,10 +493,30 @@
   "lat": 38.8979,
   "lng": -77.0224
  },
+ "New World Mall, Flushing, NY": {
+  "lat": 40.7596,
+  "lng": -73.82913
+ },
  "New York Subway, New York City": {},
+ "Newark Airport, Newark, NJ": {
+  "lat": 40.68906,
+  "lng": -74.17725
+ },
+ "Noe St, Castro District": {
+  "lat": 37.76338,
+  "lng": -122.43299
+ },
+ "North Carolina State Fair, Raleigh, NC": {
+  "lat": 35.79407,
+  "lng": -78.70372
+ },
  "O2 Valley, University Ave, Palo Alto": {
   "lat": 37.447,
   "lng": -122.1605
+ },
+ "Oak Creek Apartments, Palo Alto": {
+  "lat": 37.43213,
+  "lng": -122.18696
  },
  "Oakland Harbor, Oakland": {
   "lat": 37.7958,
@@ -474,10 +582,18 @@
   "lat": 40.7474,
   "lng": -73.8516
  },
+ "Queensboro Plaza Station, Queens, NY": {
+  "lat": 40.75061,
+  "lng": -73.94026
+ },
  "Red Line Metro, Washington DC": {},
  "Red Window, North Beach": {
   "lat": 37.7998,
   "lng": -122.4092
+ },
+ "Reveille Coffee, Chestnut St, Cow Hollow": {
+  "lat": 37.80034,
+  "lng": -122.44075
  },
  "Ronald Reagan International Airport, Washington DC": {
   "lat": 38.8513,
@@ -490,6 +606,14 @@
  "Roxie Theater, 16th St, Mission District": {
   "lat": 37.7647,
   "lng": -122.4224
+ },
+ "SAP Center, San Jose": {
+  "lat": 37.33286,
+  "lng": -121.90122
+ },
+ "SFMOMA, SoMA": {
+  "lat": 37.78592,
+  "lng": -122.40074
  },
  "Saints Peter and Paul School, Filbert St, North Beach": {
   "lat": 37.8016,
@@ -551,6 +675,10 @@
   "lat": 37.4344,
   "lng": -122.1749
  },
+ "Stockton St and Pacific Ave, Chinatown": {
+  "lat": 37.7967,
+  "lng": -122.40843
+ },
  "Stockton St, Chinatown": {
   "lat": 37.7969,
   "lng": -122.4085
@@ -562,6 +690,10 @@
  "T St NW and 9th St NW, Shaw, Washington DC": {
   "lat": 38.9156,
   "lng": -77.024
+ },
+ "Tartine, Mission District": {
+  "lat": 37.76146,
+  "lng": -122.42395
  },
  "Tenleytown-AU Metro Station, Washinton DC": {
   "lat": 38.9481,
@@ -590,6 +722,10 @@
  "The Love Potion Library, Noe St, Duboce Triangle": {
   "lat": 37.7642,
   "lng": -122.4331
+ },
+ "The Oval, Stanford": {
+  "lat": 37.43006,
+  "lng": -122.16941
  },
  "The Saloon, U St NW, U-Street Corridor, Washington DC": {
   "lat": 38.9172,
@@ -647,6 +783,10 @@
   "lat": 37.7671,
   "lng": -122.4291
  },
+ "Warming Hut Park Store, the Presidio": {
+  "lat": 37.80829,
+  "lng": -122.47076
+ },
  "Washington National Cathedral, Cathedral Heights, Washington DC": {
   "lat": 38.9306,
   "lng": -77.0706
@@ -663,6 +803,10 @@
   "lat": 42.2895,
   "lng": -71.3145
  },
+ "White Plaza, Stanford": {
+  "lat": 37.42492,
+  "lng": -122.16922
+ },
  "Wise Son Delicatessen, 24th and Shotwell St, Mission District": {
   "lat": 37.7525,
   "lng": -122.4153
@@ -670,6 +814,10 @@
  "Woodley Park-Zoo/Adams Morgan Station, Adams Morgan, Washington, DC": {
   "lat": 38.925,
   "lng": -77.0524
+ },
+ "Xin Fu Tang, Flushing, NY": {
+  "lat": 40.75822,
+  "lng": -73.82969
  },
  "Yellow Line Metro, Washington DC": {},
  "de Young Museum, Golden Gate Park": {

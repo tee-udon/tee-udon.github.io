@@ -117,3 +117,56 @@
 - filename: IMG_7797.jpg
   location: "Lloyd Lake, Golden Gate Park"
   date: 2026-07-25
+
+- filename: 20260920-IMG_1511.jpg
+  location: "Haight St, Haight-Ashbury"
+  date: 2026-09-20
+  featured: true
+
+- filename: 20261004-IMG_4353.jpg
+  location: "Noe St, Castro District"
+  date: 2026-10-04
+
+- filename: 20261004-IMG_4425.jpg
+  location: "Castro St, Castro District"
+  date: 2026-10-04
+
+- filename: 20261024-IMG_7468.jpg
+  location: "Ditmars Blvd, Astoria, NY"
+  date: 2026-10-24
+
+- filename: 20261107-IMG_8840.jpg
+  location: "Mission Dolores Park, Mission District"
+  date: 2026-11-07
+
+- filename: 20261107-IMG_8847.jpg
+  location: "Mission Dolores Park, Mission District"
+  date: 2026-11-07
+
+- filename: 20261118-IMG_9633.jpg
+  location: "The Oval, Stanford"
+  date: 2026-11-18
+
+- filename: 20261126-IMG_0553.jpg
+  location: "Oak Creek Apartments, Palo Alto"
+  date: 2026-11-26
+
+- filename: 20261126-IMG_0554.jpg
+  location: "Oak Creek Apartments, Palo Alto"
+  date: 2026-11-26
+
+- filename: 20261205-IMG_1252.jpg
+  location: "Stockton St, Chinatown"
+  date: 2026-12-05
+
+- filename: 20261205-IMG_1405.jpg
+  location: "Lafayette Park, Pacific Heights"
+  date: 2026-12-05
+
+- filename: 20261206-IMG_1432.jpg
+  location: "Caltrain, California"
+  date: 2026-12-06
+
+- filename: 20261212-IMG_1814.jpg
+  location: "Marina Green, Marina District"
+  date: 2026-12-12

@@ -906,3 +906,233 @@
 - filename: IMG_7890.jpg
   location: "JFK Promenade, Golden Gate Park"
   date: 2026-07-25
+
+- filename: IMG_8640-2.jpg
+  location: "Warming Hut Park Store, the Presidio"
+  date: 2026-08-21
+  featured: true
+
+- filename: 20260911-IMG_0213.jpg
+  location: "Grant Ave and Jackson St, Chinatown"
+  date: 2026-09-11
+
+- filename: 20260911-IMG_0363-2.jpg
+  location: "Grant Ave, Chinatown"
+  date: 2026-09-11
+  featured: true
+
+- filename: 20260911-IMG_0568-2.jpg
+  location: "Grant Ave, Chinatown"
+  date: 2026-09-11
+
+- filename: 20260911-IMG_0745.jpg
+  location: "Grant Ave, Chinatown"
+  date: 2026-09-11
+  featured: true
+
+- filename: 20260911-IMG_0792.jpg
+  location: "Grant Ave, Chinatown"
+  date: 2026-09-11
+  featured: true
+
+- filename: 20260911-IMG_0871-2.jpg
+  location: "Grant Ave, Chinatown"
+  date: 2026-09-11
+
+- filename: 20260911-IMG_0894-2.jpg
+  location: "Grant Ave, Chinatown"
+  date: 2026-09-11
+
+- filename: 20260920-IMG_1636.jpg
+  location: "Haight St, Haight-Ashbury"
+  date: 2026-09-20
+
+- filename: 20260920-IMG_2016.jpg
+  location: "Haight St, Haight-Ashbury"
+  date: 2026-09-20
+  featured: true
+
+- filename: 20260926-IMG_3062.jpg
+  location: "SFMOMA, SoMA"
+  date: 2026-09-26
+
+- filename: 20260926-IMG_3210.jpg
+  location: "Mission St, SoMA"
+  date: 2026-09-26
+
+- filename: 20260926-IMG_3427.jpg
+  location: "Market St and Grove St, Tenderloin"
+  date: 2026-09-26
+
+- filename: 20261003-IMG_4174.jpg
+  location: "EVGR B, Stanford"
+  date: 2026-10-03
+
+- filename: 20261004-IMG_4306.jpg
+  location: "Market St and Castro St, Castro District"
+  date: 2026-10-04
+
+- filename: 20261004-IMG_4503.jpg
+  location: "Mission Dolores Park, Mission District"
+  date: 2026-10-04
+
+- filename: 20261009-IMG_5383.jpg
+  location: "Grant Ave, Chinatown"
+  date: 2026-10-09
+  featured: true
+
+- filename: 20261009-IMG_5504.jpg
+  location: "Grant Ave, Chinatown"
+  date: 2026-10-09
+  featured: true
+
+- filename: 20261016-IMG_6306.jpg
+  location: "North Carolina State Fair, Raleigh, NC"
+  date: 2026-10-16
+  featured: true
+
+- filename: 20261016-IMG_6386.jpg
+  location: "North Carolina State Fair, Raleigh, NC"
+  date: 2026-10-16
+
+- filename: 20261016-IMG_6608.jpg
+  location: "North Carolina State Fair, Raleigh, NC"
+  date: 2026-10-16
+
+- filename: 20261018-IMG_6935.jpg
+  location: "Newark Airport, Newark, NJ"
+  date: 2026-10-18
+  featured: true
+
+- filename: 20261022-IMG_7363.jpg
+  location: "New York Subway, New York City"
+  date: 2026-10-22
+
+- filename: 20261030-IMG_8108.jpg
+  location: "Columbus Ave and Union St, North Beach"
+  date: 2026-10-30
+  featured: true
+
+- filename: 20261031-IMG_8525.jpg
+  location: "Fort Mason Park, Marina District"
+  date: 2026-10-31
+
+- filename: 20261107-IMG_8820.jpg
+  location: "Tartine, Mission District"
+  date: 2026-11-07
+
+- filename: 20261121-IMG_9745.jpg
+  location: "SAP Center, San Jose"
+  date: 2026-11-21
+
+- filename: 20261121-IMG_9757.jpg
+  location: "SAP Center, San Jose"
+  date: 2026-11-21
+
+- filename: 20261205-IMG_1193.jpg
+  location: "Ferry Building, the Embarcadero"
+  date: 2026-12-05
+
+- filename: 20261205-IMG_1246.jpg
+  location: "Stockton St and Pacific Ave, Chinatown"
+  date: 2026-12-05
+
+- filename: 20261205-IMG_1273.jpg
+  location: "Mason St, Russian Hill"
+  date: 2026-12-05
+
+- filename: 20261205-IMG_1280.jpg
+  location: "Mason St, Russian Hill"
+  date: 2026-12-05
+
+- filename: 20261205-IMG_1292.jpg
+  location: "Mason St, Russian Hill"
+  date: 2026-12-05
+
+- filename: 20261205-IMG_1338.jpg
+  location: "Mason St, Russian Hill"
+  date: 2026-12-05
+  featured: true
+
+- filename: 20261205-IMG_1342.jpg
+  location: "Mason St, Russian Hill"
+  date: 2026-12-05
+
+- filename: 20261206-IMG_1504.jpg
+  location: "Roxie Theater, 16th St, Mission District"
+  date: 2026-12-06
+
+- filename: 20261206-IMG_1507.jpg
+  location: "San Francisco Caltrain Station, 4th and King St, China Basin"
+  date: 2026-12-06
+  featured: true
+
+- filename: 20261212-IMG_1748.jpg
+  location: "California Ave Caltrain Station, Palo Alto"
+  date: 2026-12-12
+
+- filename: 20261212-IMG_1790.jpg
+  location: "Reveille Coffee, Chestnut St, Cow Hollow"
+  date: 2026-12-12
+  featured: true
+
+- filename: 20261212-IMG_1829.jpg
+  location: "Crissy Field Beach, the Presidio"
+  date: 2026-12-12
+  featured: true
+
+- filename: 20261212-IMG_1852.jpg
+  location: "Crissy Field Beach, the Presidio"
+  date: 2026-12-12
+
+- filename: 20261212-IMG_1864.jpg
+  location: "Crissy Field Beach, the Presidio"
+  date: 2026-12-12
+
+- filename: 20261212-IMG_1940.jpg
+  location: "Crissy Field Beach, the Presidio"
+  date: 2026-12-12
+  featured: true
+
+- filename: 20261212-IMG_2064.jpg
+  location: "Washington Square, North Beach"
+  date: 2026-12-12
+
+- filename: 20261212-IMG_2074.jpg
+  location: "Washington Square, North Beach"
+  date: 2026-12-12
+  featured: true
+
+- filename: 20261212-IMG_2112.jpg
+  location: "Red Window, North Beach"
+  date: 2026-12-12
+  featured: true
+
+- filename: 20261212-IMG_2116.jpg
+  location: "Red Window, North Beach"
+  date: 2026-12-12
+
+- filename: 20261220-IMG_2448.jpg
+  location: "Golden Gate Bridge, the Presidio"
+  date: 2026-12-20
+
+- filename: 20261220-IMG_2539.jpg
+  location: "Golden Gate Bridge North Vista Point, Marin County"
+  date: 2026-12-20
+
+- filename: 20261220-IMG_2542.jpg
+  location: "Golden Gate Bridge North Vista Point, Marin County"
+  date: 2026-12-20
+
+- filename: 20261220-IMG_2550.jpg
+  location: "Golden Gate Bridge North Vista Point, Marin County"
+  date: 2026-12-20
+  featured: true
+
+- filename: 20261220-IMG_2582.jpg
+  location: "Golden Gate Bridge North Vista Point, Marin County"
+  date: 2026-12-20
+
+- filename: IMG_9854.jpg
+  location: "Fort Mason Park, Marina District"
+  date: 2026-09-05
