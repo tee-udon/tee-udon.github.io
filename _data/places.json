@@ -15,7 +15,7 @@
   "lat": 37.7585,
   "lng": -122.4213
  },
- "21th and Valencia, Mission District": {
+ "21st and Valencia, Mission District": {
   "lat": 37.7569,
   "lng": -122.4211
  },
@@ -197,10 +197,6 @@
   "lat": 38.9141,
   "lng": -77.0635
  },
- "Dumbarton Oaks, Georgetown, Washington, DC": {
-  "lat": 38.9141,
-  "lng": -77.0635
- },
  "EV Dog Park, Stanford": {
   "lat": 37.4259,
   "lng": -122.1561
@@ -217,7 +213,7 @@
   "lat": 37.7634,
   "lng": -122.4219
  },
- "Elle, Mount Pleasant St NW, Mount Pleasnt, Washington DC": {
+ "Elle, Mount Pleasant St NW, Mount Pleasant, Washington DC": {
   "lat": 38.9319,
   "lng": -77.0384
  },
@@ -599,10 +595,6 @@
   "lat": 38.8513,
   "lng": -77.0397
  },
- "Ronald Reagan International Airport, Washington, DC": {
-  "lat": 38.8513,
-  "lng": -77.0397
- },
  "Roxie Theater, 16th St, Mission District": {
   "lat": 37.7647,
   "lng": -122.4224
@@ -695,7 +687,7 @@
   "lat": 37.76146,
   "lng": -122.42395
  },
- "Tenleytown-AU Metro Station, Washinton DC": {
+ "Tenleytown-AU Metro Station, Washington DC": {
   "lat": 38.9481,
   "lng": -77.0793
  },
@@ -756,10 +748,6 @@
   "lng": -77.023
  },
  "U-Street Corridor, Washington DC": {
-  "lat": 38.9165,
-  "lng": -77.023
- },
- "U-street Corridor, Washington DC": {
   "lat": 38.9165,
   "lng": -77.023
  },
