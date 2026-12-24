@@ -1,0 +1,737 @@
+#!/usr/bin/env python3
+"""Photo desk: add photos to the site from a page in your browser.
+
+Open it with the Photo Desk app (made by bin/make_photo_desk_app.sh), or run
+`python3 bin/photo_desk.py`. It serves only this Mac.
+
+Photos you drop in are COPIED into .photo-desk/ (git-ignored) and prepared
+there, so originals are never touched and an unfinished draft survives closing
+the page. Preview builds the real site with the draft merged in. Nothing under
+_data/ or assets/ changes until Publish, which writes the photos, commits just
+those files to main, pushes, and waits for them to appear on the live site.
+"""
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ingest import (ORIENT_ROTATE, SOURCE_EXTS, exif_date, filename_date,
+                    read_orientation, yaml_entry)
+from web_sizes import (REPO, SIZES_PATH, WEB_ROOT, load_sizes, make_web_sizes,
+                       save_sizes)
+
+DESK = os.path.join(REPO, ".photo-desk")
+DRAFT_PATH = os.path.join(DESK, "draft.json")
+ORIGINALS = os.path.join(DESK, "originals")
+DRAFT_WEB = os.path.join(DESK, "web")          # <id>/<size>/photo.webp
+PREVIEW_SRC = os.path.join(DESK, "preview_source")
+PREVIEW_OUT = os.path.join(DESK, "preview_site")
+DATA_DIR = os.path.join(REPO, "_data/photography")
+PLACES_PATH = os.path.join(REPO, "_data/places.json")  # {place: neighborhood}
+PAGE = os.path.join(REPO, "bin/photo_desk.html")
+
+PORTS = range(4310, 4330, 2)   # desk on the first free one, preview on the next
+MAX_UPLOAD = 200 * 1024 * 1024
+IDLE_EXIT = 30 * 60
+SIZES = ("600", "1600", "2560")
+# last caption parts too broad to be a neighborhood by themselves
+BROAD = re.compile(r"^(washington,? ?dc|dc|d\.c\.|massachusetts|california|"
+                   r"washington|new hampshire|new york|new york city|"
+                   r"boston|cambridge|san francisco|oakland)$", re.I)
+TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css",
+         ".js": "text/javascript", ".xml": "application/xml",
+         ".xsl": "application/xml", ".webp": "image/webp",
+         ".jpeg": "image/jpeg", ".jpg": "image/jpeg", ".png": "image/png",
+         ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8"}
+
+
+class DeskError(Exception):
+    """A problem to show the user as is."""
+
+
+# ---- reading the repo -------------------------------------------------------
+
+def read_text(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def write_json(path, value):
+    part = path + ".part"
+    with open(part, "w", encoding="utf-8") as fh:
+        json.dump(value, fh, indent=1, ensure_ascii=False, sort_keys=True)
+        fh.write("\n")
+    os.replace(part, path)
+
+
+def load_places():
+    return json.loads(read_text(PLACES_PATH)) if os.path.exists(PLACES_PATH) else {}
+
+
+def projects():
+    """Published projects as [{key, title}], in site order."""
+    found = []
+    folder = os.path.join(REPO, "_photography")
+    for name in os.listdir(folder):
+        if not name.endswith(".md") or name.startswith("."):
+            continue
+        front = read_text(os.path.join(folder, name)).split("---")[1]
+        meta = dict(re.findall(r"^(\w+):[ \t]*(.*?)[ \t]*$", front, re.M))
+        if meta.get("published") != "false" and meta.get("data_key"):
+            found.append((int(meta.get("order") or 99), meta["data_key"],
+                          meta.get("title", name).strip("\"'")))
+    return [{"key": k, "title": t} for _, k, t in sorted(found)]
+
+
+def used_places():
+    """Every location on the site, most used first."""
+    counts = {}
+    for name in os.listdir(DATA_DIR):
+        if name.endswith(".yml") and not name.startswith("."):
+            text = read_text(os.path.join(DATA_DIR, name))
+            for raw in re.findall(r"^[ \t]+location:[ \t]*(.+?)[ \t]*$", text, re.M):
+                if raw.startswith('"'):
+                    try:
+                        raw = json.loads(raw)
+                    except ValueError:
+                        raw = raw.strip('"')
+                if raw:
+                    counts[raw] = counts.get(raw, 0) + 1
+    return sorted(counts, key=lambda p: (-counts[p], p))
+
+
+def guess_neighborhood(place):
+    parts = [p.strip() for p in place.split(",") if p.strip()]
+    if len(parts) < 2:
+        return ""
+    keep = 1
+    while keep < len(parts) - 1 and BROAD.match(parts[-keep]):
+        keep += 1
+    return ", ".join(parts[-keep:])
+
+
+def safe_name(name):
+    """A filename that is safe in a URL path and as a plain YAML value."""
+    stem, ext = os.path.splitext(os.path.basename(name.replace("\\", "/")))
+    stem = re.sub(r"[^\w .~()+-]", "-", stem).strip(" .-~+") or "photo"
+    return stem + (ext if ext.lower() in (".jpg", ".jpeg") else ".jpg")
+
+
+def run(cmd, timeout=60, stdin=None):
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="en_US.UTF-8")
+    try:
+        r = subprocess.run(cmd, cwd=REPO, input=stdin, capture_output=True,
+                           text=True, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        raise DeskError(f"{cmd[0]} {cmd[1]} took too long. Check your "
+                        "internet connection and try again.")
+    if r.returncode != 0:
+        detail = (r.stderr.strip() or r.stdout.strip())[-600:]
+        raise DeskError(f"{cmd[0]} {cmd[1]} failed: {detail}")
+    return r.stdout
+
+
+def git(*args, **kw):
+    return run(["git", *args], **kw)
+
+
+# ---- the draft --------------------------------------------------------------
+
+class Desk:
+    def __init__(self):
+        os.makedirs(ORIGINALS, exist_ok=True)
+        self.lock = threading.RLock()
+        self.workers = ThreadPoolExecutor(3)
+        self.last_seen = time.time()
+        self.publishing = {"phase": "idle"}
+        self.preview_lock = threading.Lock()
+        self.preview_names = {}
+        self.draft = {"photos": [], "places": {}, "committed": None,
+                      "last_project": None}
+        if os.path.exists(DRAFT_PATH):
+            self.draft.update(json.loads(read_text(DRAFT_PATH)))
+        for photo in self.draft["photos"]:
+            if photo["status"] == "working":
+                self.workers.submit(self.prepare, photo["id"])
+
+    def save(self):
+        write_json(DRAFT_PATH, self.draft)
+
+    def find(self, pid):
+        return next((p for p in self.draft["photos"] if p["id"] == pid), None)
+
+    def original(self, photo):
+        return os.path.join(ORIGINALS, photo["id"] + photo["ext"])
+
+    def neighborhood(self, place, saved=None):
+        if place in self.draft["places"]:
+            return self.draft["places"][place]
+        saved = load_places() if saved is None else saved
+        return saved.get(place, guess_neighborhood(place)) if place else ""
+
+    def add(self, name, project, tmp, digest):
+        ext = os.path.splitext(name)[1].lower()
+        with self.lock:
+            same = next((p for p in self.draft["photos"]
+                         if p["digest"] == digest), None)
+            if same:
+                os.remove(tmp)
+                return {"id": same["id"], "already": True}
+            photo = {"id": secrets.token_hex(8), "filename": safe_name(name),
+                     "ext": ext, "digest": digest, "project": project,
+                     "location": "", "date": "", "featured": False,
+                     "status": "working"}
+            os.replace(tmp, self.original(photo))
+            photo["date"] = (exif_date(self.original(photo))
+                             or filename_date(name) or "")
+            self.draft["photos"].append(photo)
+            self.draft["last_project"] = project
+            self.save()
+        self.workers.submit(self.prepare, photo["id"])
+        return {"id": photo["id"]}
+
+    def prepare(self, pid):
+        with self.lock:
+            photo = self.find(pid)
+            if not photo:
+                return
+            src = self.original(photo)
+        try:
+            turn = ORIENT_ROTATE.get(read_orientation(src), 0)
+            result = {"status": "ready", **make_web_sizes(
+                src, pid, "photo", turn, root=DRAFT_WEB)}
+        except Exception:
+            traceback.print_exc()
+            result = {"status": "failed"}
+        with self.lock:
+            photo = self.find(pid)
+            if photo:
+                photo.update(result)
+                self.save()
+            else:  # removed while it was being prepared
+                shutil.rmtree(os.path.join(DRAFT_WEB, pid), ignore_errors=True)
+
+    def duplicates(self, sizes):
+        """ids whose filename is taken, on the site or earlier in the draft."""
+        seen, dup = set(), set()
+        for p in self.draft["photos"]:
+            key = (p["project"], p["filename"].lower())
+            taken = {n.lower() for n in sizes.get(p["project"], {})}
+            if key in seen or key[1] in taken:
+                dup.add(p["id"])
+            seen.add(key)
+        return dup
+
+    def state(self):
+        sizes, saved = load_sizes(), load_places()
+        with self.lock:
+            dup = self.duplicates(sizes)
+            photos = [{**{k: p.get(k) for k in (
+                "id", "filename", "project", "location", "date", "featured",
+                "status", "w", "h")},
+                "neighborhood": self.neighborhood(p["location"], saved),
+                "duplicate": p["id"] in dup} for p in self.draft["photos"]]
+            draft_places = dict(self.draft["places"])
+            waiting = bool(self.draft["committed"])
+            publishing = dict(self.publishing)
+            last = self.draft["last_project"]
+        listed = projects()
+        recent = list(dict.fromkeys(
+            p["location"] for p in reversed(photos) if p["location"]))
+        places = recent + [p for p in used_places() if p not in recent]
+        hoods = sorted({h for h in [*saved.values(), *draft_places.values(),
+                                    *map(guess_neighborhood, places)] if h})
+        return {"photos": photos, "projects": listed, "places": places,
+                "neighborhoods": hoods, "publishing": publishing,
+                "waiting": waiting,
+                "lastProject": last if last in [p["key"] for p in listed]
+                else listed[0]["key"]}
+
+    def check_editable(self):
+        if self.publishing["phase"] == "working":
+            raise DeskError("Publishing is in progress. Try again in a moment.")
+
+    def edit(self, ids, changes):
+        with self.lock:
+            self.check_editable()
+            photos = [p for p in map(self.find, ids) if p]
+            if "project" in changes and changes["project"] not in [
+                    p["key"] for p in projects()]:
+                raise DeskError("That project doesn't exist.")
+            if changes.get("date"):
+                try:
+                    time.strptime(changes["date"], "%Y-%m-%d")
+                except ValueError:
+                    raise DeskError("That date isn't valid.")
+            for key in ("location", "neighborhood"):
+                if key in changes:
+                    changes[key] = " ".join(str(changes[key]).split())
+            for p in photos:
+                for key in ("project", "location", "date"):
+                    if key in changes:
+                        p[key] = str(changes[key])
+                if "featured" in changes:
+                    p["featured"] = bool(changes["featured"])
+                if "neighborhood" in changes and p["location"]:
+                    self.draft["places"][p["location"]] = changes["neighborhood"]
+                if changes.get("keepBoth"):
+                    self.rename(p)
+            if "project" in changes:
+                self.draft["last_project"] = changes["project"]
+            self.save()
+
+    def rename(self, photo):
+        taken = {n.lower() for n in load_sizes().get(photo["project"], {})}
+        taken |= {p["filename"].lower() for p in self.draft["photos"]
+                  if p is not photo and p["project"] == photo["project"]}
+        stem, ext = os.path.splitext(photo["filename"])
+        n = 2
+        while f"{stem}-{n}{ext}".lower() in taken:
+            n += 1
+        photo["filename"] = f"{stem}-{n}{ext}"
+
+    def remove(self, ids):
+        with self.lock:
+            self.check_editable()
+            gone = [p for p in self.draft["photos"] if p["id"] in ids]
+            self.draft["photos"] = [p for p in self.draft["photos"]
+                                    if p["id"] not in ids]
+            self.save()
+        self.clean(gone)
+
+    def clean(self, photos):
+        """Delete the desk's own copies."""
+        for p in photos:
+            if os.path.exists(self.original(p)):
+                os.remove(self.original(p))
+            shutil.rmtree(os.path.join(DRAFT_WEB, p["id"]), ignore_errors=True)
+
+    # ---- preview ------------------------------------------------------------
+
+    def preview(self):
+        """Build the site with the draft merged in; return the page to open."""
+        with self.preview_lock:
+            with self.lock:
+                photos = [dict(p) for p in self.draft["photos"]
+                          if p["status"] == "ready"]
+            if not photos:
+                raise DeskError("There's nothing ready to preview yet.")
+            shutil.rmtree(PREVIEW_SRC, ignore_errors=True)
+            os.makedirs(os.path.join(PREVIEW_SRC, "assets"))
+            skip = shutil.ignore_patterns(".*")
+            for name in os.listdir(REPO):
+                path = os.path.join(REPO, name)
+                if name.startswith(".") or name in ("_site",):
+                    continue
+                if os.path.isdir(path) and name.startswith("_"):
+                    shutil.copytree(path, os.path.join(PREVIEW_SRC, name),
+                                    ignore=skip)
+                elif os.path.isfile(path) and not name.startswith("Gemfile"):
+                    shutil.copy(path, PREVIEW_SRC)
+            for name in ("images", "journal"):
+                path = os.path.join(REPO, "assets", name)
+                if os.path.isdir(path):
+                    shutil.copytree(path, os.path.join(
+                        PREVIEW_SRC, "assets", name), ignore=skip)
+
+            data = os.path.join(PREVIEW_SRC, "_data")
+            sizes, names = load_sizes(), {}
+            for p in photos:
+                name = p["filename"]
+                if name in sizes.get(p["project"], {}):
+                    name = p["id"] + ".jpg"  # unresolved duplicate
+                sizes.setdefault(p["project"], {})[name] = {"w": p["w"], "h": p["h"]}
+                names[(p["project"], name)] = p["id"]
+                # the leading newlines keep this independent of how the file ends
+                entry = (f"\n\n- filename: {name}\n  location: "
+                         f"{json.dumps(p['location'], ensure_ascii=False)}\n")
+                entry += f"  date: {p['date']}\n" if p["date"] else ""
+                entry += "  featured: true\n" if p["featured"] else ""
+                with open(os.path.join(data, "photography", p["project"] + ".yml"),
+                          "a", encoding="utf-8") as fh:
+                    fh.write(entry)
+            write_json(os.path.join(data, "photo_sizes.json"), sizes)
+            run(["bundle", "exec", "jekyll", "build", "-q", "--source",
+                 PREVIEW_SRC, "--destination", PREVIEW_OUT], timeout=120)
+            self.preview_names = names
+            return f"/photography/{photos[-1]['project']}/"
+
+    def preview_file(self, path):
+        """Local file behind a preview URL path, or None."""
+        m = re.fullmatch(r"/assets/photography_web/([^/]+)/(\d+)/([^/]+)\.webp", path)
+        if m and m[2] in SIZES:
+            pid = self.preview_names.get((m[1], m[3]))
+            draft = pid and os.path.join(DRAFT_WEB, pid, m[2], "photo.webp")
+            if draft and os.path.exists(draft):  # gone once it's published
+                return draft
+            return inside(WEB_ROOT, f"{m[1]}/{m[2]}/{m[3]}.webp")
+        found = inside(PREVIEW_OUT, path.lstrip("/"))
+        if found and os.path.isdir(found):
+            found = os.path.join(found, "index.html")
+        return found
+
+    # ---- publish ------------------------------------------------------------
+
+    def preflight(self):
+        """Check that publishing can go ahead; return things to confirm."""
+        with self.lock:
+            photos = self.draft["photos"]
+            committed = self.draft["committed"]
+            if not committed:
+                if not photos:
+                    raise DeskError("Add some photos first.")
+                dup = self.duplicates(load_sizes())
+                if any(p["status"] != "ready" or not p["location"]
+                       or not p["date"] or p["id"] in dup for p in photos):
+                    raise DeskError("Some photos still need attention.")
+        branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+        if branch != "main":
+            raise DeskError(f"The site folder is on the “{branch}” branch. "
+                            "Switch it to main to publish.")
+        try:
+            git("fetch", "-q", "origin", "main")
+        except DeskError as e:
+            raise DeskError(f"Couldn't reach GitHub. {e}")
+        ahead, behind = map(int, git("rev-list", "--left-right", "--count",
+                                     "HEAD...origin/main").split())
+        if behind and ahead:
+            raise DeskError("This folder and GitHub have different changes. "
+                            "They need to be merged before you can publish.")
+        if behind:
+            git("merge", "-q", "--ff-only", "origin/main")
+        notes = []
+        others = ahead - (1 if committed else 0)
+        if others > 0:
+            notes.append(f"{others} earlier change{'s' if others > 1 else ''} "
+                         "on this Mac that you haven't published will go live too.")
+        if not committed:
+            files = {os.path.join(DATA_DIR, p["project"] + ".yml") for p in photos}
+            changed = git("status", "--porcelain", "--", SIZES_PATH,
+                          PLACES_PATH, *sorted(files)).splitlines()
+            if changed:
+                notes.append("Unsaved edits in these files will be included: "
+                             + ", ".join(c[3:] for c in changed) + ".")
+        return notes
+
+    def start_publish(self, accepted):
+        with self.lock:
+            self.check_editable()
+            self.publishing = {"phase": "working", "step": "check"}
+        try:
+            notes = self.preflight()
+            if [n for n in notes if n not in accepted]:
+                self.publishing = {"phase": "idle"}
+                return {"confirm": notes}
+        except Exception:
+            self.publishing = {"phase": "idle"}
+            raise
+        threading.Thread(target=self.publish, daemon=True).start()
+        return {"started": True}
+
+    def publish(self):
+        try:
+            if not self.draft["committed"]:
+                self.publishing = {"phase": "working", "step": "save"}
+                self.commit()
+            self.publishing = {"phase": "working", "step": "upload"}
+            git("push", "-q", "origin", "main", timeout=1800)
+            with self.lock:
+                done = self.draft["committed"]
+                self.draft["committed"] = None
+                self.save()
+            self.clean(done["photos"])
+            info = {"count": len(done["photos"]), "url": done["url"]}
+            self.publishing = {"phase": "working", "step": "live", **info}
+            live = self.wait_until_live(done["check"])
+            self.publishing = {"phase": "done", "live": live, **info}
+        except DeskError as e:
+            self.publishing = {"phase": "error", "message": str(e)}
+        except Exception as e:
+            traceback.print_exc()
+            self.publishing = {"phase": "error", "message": f"Something went wrong: {e}"}
+
+    def commit(self):
+        """Write the draft into the site and commit exactly those files."""
+        with self.lock:
+            photos = [dict(p) for p in self.draft["photos"]]
+            keys = list(dict.fromkeys(p["project"] for p in photos))
+            data = [SIZES_PATH, PLACES_PATH] + [
+                os.path.join(DATA_DIR, k + ".yml") for k in keys]
+            before = {}
+            for path in data:
+                before[path] = None
+                if os.path.exists(path):
+                    with open(path, "rb") as fh:
+                        before[path] = fh.read()
+            copied = []
+            try:
+                sizes, places = load_sizes(), load_places()
+                for p in photos:
+                    for size in SIZES:
+                        src = os.path.join(DRAFT_WEB, p["id"], size, "photo.webp")
+                        if os.path.exists(src):
+                            dest = os.path.join(WEB_ROOT, p["project"], size,
+                                                p["filename"] + ".webp")
+                            os.makedirs(os.path.dirname(dest), exist_ok=True)
+                            copied.append(dest)
+                            shutil.copyfile(src, dest)
+                    sizes.setdefault(p["project"], {})[p["filename"]] = {
+                        "w": p["w"], "h": p["h"]}
+                    places[p["location"]] = self.neighborhood(p["location"], places)
+                    if not yaml_entry(p["project"], p["filename"], p["date"],
+                                      p["location"], p["featured"]):
+                        raise DeskError(f"{p['filename']} is already listed.")
+                save_sizes(sizes)
+                write_json(PLACES_PATH, places)
+                git("add", "--", *data, *copied)
+                git("commit", "-q", "-F", "-", "--only", "--", *data, *copied,
+                    stdin=commit_message(photos, keys))
+            except Exception:
+                for path, content in before.items():
+                    if content is not None:
+                        with open(path, "wb") as fh:
+                            fh.write(content)
+                    elif os.path.exists(path):
+                        os.remove(path)
+                for path in copied:
+                    if os.path.exists(path):
+                        os.remove(path)
+                subprocess.run(["git", "reset", "-q", "--", *data, *copied],
+                               cwd=REPO, capture_output=True)
+                raise
+            base = re.search(r'^url:\s*"?([^"\s]+)',
+                             read_text(os.path.join(REPO, "_config.yml")), re.M)[1]
+            first = photos[0]
+            self.draft["committed"] = {
+                "photos": photos, "url": f"{base}/photography/{keys[0]}/",
+                "check": f"{base}/assets/photography_web/{first['project']}/600/"
+                         f"{quote(first['filename'])}.webp"}
+            self.draft["photos"] = []
+            self.draft["places"] = {}
+            self.save()
+
+    @staticmethod
+    def wait_until_live(url, tries=45, pause=8):
+        for _ in range(tries):
+            try:
+                req = urllib.request.Request(url, method="HEAD")
+                if urllib.request.urlopen(req, timeout=10).status == 200:
+                    return True
+            except OSError:
+                pass
+            time.sleep(pause)
+        return False
+
+
+def commit_message(photos, keys):
+    if len(photos) == 1:
+        return f"Add {os.path.splitext(photos[0]['filename'])[0]} to {keys[0]}\n"
+    counts = [f"{sum(p['project'] == k for p in photos)} to {k}" for k in keys]
+    return f"Add {len(photos)} photos: {', '.join(counts)}\n"
+
+
+def inside(root, relative):
+    """Path under root, or None if it doesn't exist or escapes root."""
+    path = os.path.realpath(os.path.join(root, relative))
+    if path != os.path.realpath(root) and \
+            not path.startswith(os.path.realpath(root) + os.sep):
+        return None
+    return path if os.path.exists(path) else None
+
+
+# ---- web server -------------------------------------------------------------
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def allowed_host(self):
+        # refuse requests that reached us through another site's domain name
+        port = self.server.server_port
+        if self.headers.get("Host") in (f"localhost:{port}", f"127.0.0.1:{port}"):
+            return True
+        self.reply(403, b"", "text/plain")
+        return False
+
+    def reply(self, status, body, kind):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def reply_file(self, path):
+        if not path or not os.path.isfile(path):
+            return self.reply(404, b"Not found", "text/plain")
+        with open(path, "rb") as fh:
+            body = fh.read()
+        kind = TYPES.get(os.path.splitext(path)[1].lower(), "application/octet-stream")
+        self.reply(200, body, kind)
+
+
+class PreviewHandler(Handler):
+    def do_GET(self):
+        if self.allowed_host():
+            path = unquote(urlsplit(self.path).path)
+            self.reply_file(self.server.desk.preview_file(path))
+
+    do_HEAD = do_GET
+
+
+class DeskHandler(Handler):
+    def json(self, value, status=200):
+        self.reply(status, json.dumps(value).encode(), "application/json")
+
+    def do_GET(self):
+        if not self.allowed_host():
+            return
+        desk, path = self.server.desk, urlsplit(self.path).path
+        if path == "/":
+            page = read_text(PAGE).replace("{{TOKEN}}", self.server.token)
+            return self.reply(200, page.encode(), TYPES[".html"])
+        if path == "/api/hello":
+            return self.json({"app": "photo-desk", "repo": REPO})
+        m = re.fullmatch(r"/photo/([0-9a-f]{16})/(600|1600)", path)
+        if m:
+            return self.reply_file(os.path.join(DRAFT_WEB, m[1], m[2], "photo.webp"))
+        if path == "/api/state" and self.authorized():
+            desk.last_seen = time.time()
+            return self.json(desk.state())
+        if path != "/api/state":
+            self.reply(404, b"Not found", "text/plain")
+
+    def authorized(self):
+        # only the desk's own page knows the token, so other sites can't act here
+        if secrets.compare_digest(self.headers.get("X-Desk-Token", ""),
+                                  self.server.token):
+            return True
+        self.close_connection = True
+        self.json({"error": "Reload the page to keep going."}, 403)
+        return False
+
+    def do_POST(self):
+        if not self.allowed_host() or not self.authorized():
+            return
+        desk = self.server.desk
+        desk.last_seen = time.time()
+        url = urlsplit(self.path)
+        try:
+            if url.path == "/api/upload":
+                query = {k: v[0] for k, v in parse_qs(url.query).items()}
+                return self.json(self.upload(query))
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if url.path == "/api/edit":
+                desk.edit(body["ids"], body["changes"])
+                self.json({"ok": True})
+            elif url.path == "/api/remove":
+                desk.remove(body["ids"])
+                self.json({"ok": True})
+            elif url.path == "/api/dismiss":
+                if desk.publishing["phase"] in ("done", "error"):
+                    desk.publishing = {"phase": "idle"}
+                self.json({"ok": True})
+            elif url.path == "/api/preview":
+                port = self.server.preview_port
+                self.json({"url": f"http://localhost:{port}{desk.preview()}"})
+            elif url.path == "/api/publish":
+                self.json(desk.start_publish(body.get("accepted", [])))
+            else:
+                self.json({"error": "Not found"}, 404)
+        except DeskError as e:
+            self.json({"error": str(e)}, 400)
+        except Exception as e:
+            traceback.print_exc()
+            self.json({"error": f"Something went wrong: {e}"}, 500)
+
+    def upload(self, query):
+        self.close_connection = True  # the body may be left unread on refusal
+        name = query.get("name", "")
+        length = int(self.headers.get("Content-Length") or 0)
+        if os.path.splitext(name)[1].lower() not in SOURCE_EXTS:
+            raise DeskError(f"{name} isn't a JPEG, PNG or HEIC photo.")
+        if not 0 < length <= MAX_UPLOAD:
+            raise DeskError(f"{name} is empty or larger than 200 MB.")
+        if query.get("project") not in [p["key"] for p in projects()]:
+            raise DeskError("Choose a project first.")
+        tmp = os.path.join(ORIGINALS, "." + secrets.token_hex(8))
+        digest, left = hashlib.sha256(), length
+        with open(tmp, "wb") as fh:
+            while left:
+                chunk = self.rfile.read(min(left, 1 << 20))
+                if not chunk:
+                    break
+                digest.update(chunk)
+                fh.write(chunk)
+                left -= len(chunk)
+        if left:
+            os.remove(tmp)
+            raise DeskError(f"{name} didn't copy completely. Try it again.")
+        return self.server.desk.add(name, query["project"], tmp, digest.hexdigest())
+
+
+def already_running(port):
+    try:
+        with urllib.request.urlopen(f"http://localhost:{port}/api/hello",
+                                    timeout=2) as r:
+            return json.load(r) == {"app": "photo-desk", "repo": REPO}
+    except (OSError, ValueError):
+        return False
+
+
+def main():
+    show = "--no-open" not in sys.argv
+    for port in PORTS:
+        if already_running(port):
+            print(f"Photo desk is already open at http://localhost:{port}/")
+            if show:
+                subprocess.run(["open", f"http://localhost:{port}/"])
+            return
+    for port in PORTS:
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", port), DeskHandler)
+        except OSError:
+            continue
+        try:
+            preview = ThreadingHTTPServer(("127.0.0.1", port + 1), PreviewHandler)
+            break
+        except OSError:
+            server.server_close()
+    else:
+        sys.exit("No free port for the photo desk.")
+    desk = Desk()
+    server.desk = preview.desk = desk
+    server.token = secrets.token_urlsafe(24)
+    server.preview_port = port + 1
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=preview.serve_forever, daemon=True).start()
+    print(f"Photo desk: http://localhost:{port}/", flush=True)
+    if show:
+        subprocess.run(["open", f"http://localhost:{port}/"])
+    try:
+        # quit by itself once the page has been closed for a while
+        while (time.time() - desk.last_seen < IDLE_EXIT
+               or desk.publishing["phase"] == "working"):
+            time.sleep(5)
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

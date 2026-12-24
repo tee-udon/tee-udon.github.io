@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo desk</title>
+<style>
+  :root {
+    --table: #e9e9e6; --paper: #fbfbfa; --ink: #1c1d1f; --quiet: #63666b;
+    --line: #d2d3d0; --mark: #b3321c; --pick: #1f5fbf; --well: #dededa;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --table: #1a1b1d; --paper: #26272a; --ink: #ececea; --quiet: #a0a3a8;
+      --line: #3b3d41; --mark: #ff8f78; --pick: #7fb0ff; --well: #141517;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--table); color: var(--ink);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--pick); outline-offset: 2px; }
+
+  header {
+    position: sticky; top: 0; z-index: 5; display: flex; align-items: center;
+    gap: 10px; padding: 12px 20px; background: var(--paper);
+    border-bottom: 1px solid var(--line);
+  }
+  h1 { margin: 0; font-size: 17px; font-weight: 650; }
+  #summary { flex: 1; min-width: 0; margin: 0 0 0 8px; color: var(--quiet); }
+  #summary button { color: var(--mark); }
+
+  .btn {
+    padding: 7px 14px; border: 1px solid var(--line); border-radius: 7px;
+    background: var(--paper); cursor: pointer; white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--quiet); }
+  .btn.main { background: var(--ink); border-color: var(--ink); color: var(--paper); font-weight: 600; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .link {
+    padding: 0; border: 0; background: none; color: var(--pick);
+    text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+  }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+  main.empty { grid-template-columns: 1fr; }
+
+  #blank {
+    display: grid; place-content: center; justify-items: center; gap: 14px;
+    min-height: calc(100vh - 120px); margin: 28px; text-align: center;
+    border: 2px dashed var(--line); border-radius: 12px;
+  }
+  #blank h2 { margin: 0; font-size: 24px; font-weight: 600; }
+  #blank p { margin: 0; max-width: 42ch; color: var(--quiet); }
+
+  #tools { display: flex; gap: 16px; align-items: center; padding: 16px 20px 0; }
+  #sheet {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 14px; padding: 14px 20px 80px;
+  }
+  .card {
+    position: relative; padding: 8px; border-radius: 8px; cursor: pointer;
+    background: var(--paper); border: 2px solid transparent; user-select: none;
+  }
+  .card[aria-selected=true] { border-color: var(--pick); }
+  .frame {
+    display: grid; place-items: center; height: 170px; background: var(--well);
+    border-radius: 4px; overflow: hidden; color: var(--quiet); font-size: 13px;
+  }
+  .frame img { width: 100%; height: 170px; object-fit: contain; display: block; }
+  .card p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .where { padding-top: 8px; font-weight: 550; }
+  .what { color: var(--quiet); font-size: 13px; }
+  .need { color: var(--mark); }
+  .star {
+    position: absolute; top: 14px; right: 14px; padding: 1px 7px; font-size: 12px;
+    border-radius: 9px; background: var(--ink); color: var(--paper);
+  }
+
+  aside {
+    position: sticky; top: 58px; max-height: calc(100vh - 58px); overflow: auto;
+    min-height: calc(100vh - 58px); padding: 20px;
+    background: var(--paper); border-left: 1px solid var(--line);
+  }
+  aside h2 { margin: 0 0 16px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  .field { margin-bottom: 18px; border: 0; padding: 0; min-width: 0; }
+  .field > label, .field legend { display: block; margin-bottom: 5px; padding: 0; font-weight: 550; }
+  .field input[type=text], .field input[type=date] {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line);
+    border-radius: 7px; background: var(--table);
+  }
+  .hint { margin: 5px 0 0; color: var(--quiet); font-size: 13px; }
+  .choice { display: flex; gap: 8px; align-items: center; padding: 4px 0; cursor: pointer; }
+  .choice input { margin: 0; accent-color: var(--pick); }
+  .combo { position: relative; }
+  .combo ul {
+    position: absolute; z-index: 4; left: 0; right: 0; top: calc(100% + 4px);
+    margin: 0; padding: 4px; max-height: 250px; overflow: auto; list-style: none;
+    background: var(--paper); border: 1px solid var(--line); border-radius: 7px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / .18);
+  }
+  .combo li { padding: 6px 8px; border-radius: 5px; cursor: pointer; }
+  .combo li[aria-selected=true], .combo li:hover { background: var(--table); }
+  .alert { margin: 0 0 18px; padding: 12px; border: 1px solid var(--mark); border-radius: 7px; }
+  .alert p { margin: 0 0 8px; }
+
+  body.dragging::after {
+    content: "Drop to add"; position: fixed; inset: 10px; z-index: 20;
+    display: grid; place-content: center; font-size: 26px; font-weight: 600;
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    border: 3px dashed var(--pick); border-radius: 14px; pointer-events: none;
+  }
+
+  dialog {
+    width: min(460px, calc(100vw - 32px)); padding: 24px; color: var(--ink);
+    background: var(--paper); border: 1px solid var(--line); border-radius: 12px;
+  }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  dialog h2 { margin: 0 0 10px; font-size: 19px; }
+  dialog p { margin: 0 0 12px; overflow-wrap: anywhere; }
+  dialog ul { margin: 0 0 14px; padding-left: 20px; }
+  .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  #steps { list-style: none; padding: 0; }
+  #steps li { padding: 4px 0 4px 26px; position: relative; color: var(--quiet); }
+  #steps li::before { position: absolute; left: 2px; content: "○"; }
+  #steps li.now { color: var(--ink); font-weight: 600; }
+  #steps li.now::before { content: "●"; color: var(--pick); }
+  #steps li.ok { color: var(--ink); }
+  #steps li.ok::before { content: "✓"; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30;
+    max-width: min(560px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 8px;
+    background: var(--ink); color: var(--paper);
+  }
+
+  @media (max-width: 760px) {
+    header { flex-wrap: wrap; }
+    #summary { order: 5; flex-basis: 100%; margin: 0; }
+    h1 { flex: 1; }
+    main { grid-template-columns: 1fr; }
+    aside { position: static; order: -1; min-height: 0; max-height: none; border-left: 0; border-bottom: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Photo desk</h1>
+  <p id="summary" aria-live="polite"></p>
+  <button class="btn" id="add">Add photos</button>
+  <button class="btn" id="preview">Preview</button>
+  <button class="btn main" id="publish">Publish</button>
+  <input type="file" id="files" multiple accept=".jpg,.jpeg,.png,.heic" hidden>
+</header>
+
+<main id="main" class="empty">
+  <section id="blank" hidden>
+    <h2>Drop photos here</h2>
+    <p>Drag exported photos or a whole folder from Finder. The desk works on copies, so your originals stay as they are.</p>
+    <button class="btn" id="choose">Choose photos</button>
+  </section>
+  <section id="work" hidden>
+    <div id="tools">
+      <button class="link" id="all">Select all</button>
+      <button class="link" id="none">Clear selection</button>
+      <span class="hint" style="margin:0">Shift-click for a range, ⌘-click to add one</span>
+    </div>
+    <div id="sheet" role="listbox" aria-multiselectable="true" aria-label="Photos to publish"></div>
+  </section>
+  <aside id="side" hidden>
+    <h2 id="heading"></h2>
+    <div id="fields">
+      <div class="alert" id="dup" hidden>
+        <p id="dupText"></p>
+        <button class="btn" id="keep">It’s a different photo, keep both</button>
+      </div>
+      <fieldset class="field"><legend>Project</legend><div id="projects"></div></fieldset>
+      <div class="field">
+        <label for="location">Location</label>
+        <div class="combo"><input type="text" id="location" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="locationList"><ul id="locationList" role="listbox" hidden></ul></div>
+        <p class="hint">Shown under the photo, like “Lloyd Lake, Golden Gate Park”.</p>
+      </div>
+      <div class="field" id="hoodField">
+        <label for="neighborhood">Neighborhood</label>
+        <div class="combo"><input type="text" id="neighborhood" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="neighborhoodList"><ul id="neighborhoodList" role="listbox" hidden></ul></div>
+        <p class="hint">Saved for this place, for the future map. Leave it empty to keep the place off the map.</p>
+      </div>
+      <div class="field"><label for="date">Date taken</label><input type="date" id="date"></div>
+      <div class="field">
+        <label class="choice"><input type="checkbox" id="featured"> Feature in Selected Moments</label>
+      </div>
+      <button class="btn" id="remove">Remove from desk</button>
+    </div>
+  </aside>
+</main>
+
+<dialog id="dialog" aria-labelledby="dialogTitle"><h2 id="dialogTitle"></h2><div id="dialogBody"></div><div class="row" id="dialogRow"></div></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script>
+const TOKEN = '{{TOKEN}}';
+const $ = id => document.getElementById(id);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+let state = null, selected = new Set(), anchor = null, uploading = 0;
+const cards = new Map();
+
+async function api(path, body) {
+  const options = { headers: { 'X-Desk-Token': TOKEN } };
+  if (body !== undefined) {
+    options.method = 'POST';
+    options.body = body instanceof Blob ? body : JSON.stringify(body);
+  }
+  let response;
+  try { response = await fetch(path, options); }
+  catch { throw new Error('The photo desk has closed. Open the app again; your draft is saved.'); }
+  const result = await response.json();
+  if (result.error) throw new Error(result.error);
+  return result;
+}
+
+let toastTimer;
+function toast(message) {
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 6000);
+}
+
+/* ---- state ---- */
+let refreshTimer, refreshNumber = 0;
+async function refresh() {
+  clearTimeout(refreshTimer);
+  const mine = ++refreshNumber;
+  let busy = false;
+  try {
+    const next = await api('/api/state');
+    if (mine !== refreshNumber) return;   // a newer refresh is on its way
+    state = next;
+    busy = state.publishing.phase === 'working' ||
+      state.photos.some(p => p.status === 'working');
+    selected = new Set(state.photos.map(p => p.id).filter(id => selected.has(id)));
+    render();
+  } catch (e) { toast(e.message); }
+  refreshTimer = setTimeout(refresh, busy ? 1000 : 30000);
+}
+
+function problem(p) {
+  if (p.status === 'failed') return 'Can’t read this file';
+  if (p.duplicate) return 'Name already used';
+  if (!p.location) return 'Needs a location';
+  if (!p.date) return 'Needs a date';
+  return '';
+}
+
+const longDate = iso => iso ? new Date(iso + 'T12:00').toLocaleDateString(undefined,
+  { day: 'numeric', month: 'short', year: 'numeric' }) : 'No date';
+
+/* ---- drawing ---- */
+function render() {
+  const photos = state.photos, any = photos.length > 0;
+  $('blank').hidden = any || uploading > 0;
+  $('work').hidden = $('side').hidden = !any;
+  $('main').classList.toggle('empty', !any);
+
+  const seen = new Set();
+  photos.forEach((p, i) => {
+    seen.add(p.id);
+    let card = cards.get(p.id);
+    if (!card) { card = makeCard(p.id); cards.set(p.id, card); }
+    if ($('sheet').children[i] !== card) $('sheet').insertBefore(card, $('sheet').children[i] || null);
+    drawCard(card, p);
+  });
+  for (const [id, card] of cards) if (!seen.has(id)) { card.remove(); cards.delete(id); }
+
+  const stuck = photos.filter(problem), working = photos.filter(p => p.status === 'working').length;
+  const summary = $('summary');
+  summary.textContent = '';
+  if (uploading) summary.textContent = `Copying ${plural(uploading, 'photo')}…`;
+  else if (state.waiting) summary.textContent = 'Your last batch still needs to be uploaded.';
+  else if (any) {
+    summary.append(plural(photos.length, 'photo'), working ? `, preparing ${working}…` : '');
+    if (stuck.length) {
+      const b = document.createElement('button');
+      b.className = 'link';
+      b.textContent = `${stuck.length} need${stuck.length === 1 ? 's' : ''} attention`;
+      b.onclick = () => { selected = new Set(stuck.map(p => p.id)); render(); };
+      summary.append(' · ', b);
+    }
+  }
+  const busy = state.publishing.phase === 'working';
+  $('publish').textContent = state.waiting ? 'Finish uploading' : any ? `Publish ${plural(photos.length, 'photo')}` : 'Publish';
+  $('publish').disabled = busy || uploading > 0 ||
+    (!state.waiting && (!any || stuck.length > 0 || working > 0));
+  $('preview').disabled = busy || !photos.some(p => p.status === 'ready');
+  drawSide();
+  drawProgress();
+}
+
+function makeCard(id) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.tabIndex = 0;
+  card.setAttribute('role', 'option');
+  card.innerHTML = '<div class="frame"></div><span class="star" hidden>Featured</span><p class="where"></p><p class="what"></p>';
+  card.onclick = e => pick(id, e);
+  card.onkeydown = e => {
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pick(id, { metaKey: true, shiftKey: e.shiftKey }); }
+  };
+  return card;
+}
+
+function drawCard(card, p) {
+  const [frame, star, where, what] = card.children, issue = problem(p);
+  card.setAttribute('aria-selected', selected.has(p.id));
+  if (p.status === 'ready' && !frame.querySelector('img')) {
+    const img = new Image();
+    img.src = `/photo/${p.id}/600`;
+    img.alt = p.filename;
+    img.draggable = false;
+    frame.replaceChildren(img);
+  } else if (p.status !== 'ready') frame.textContent = p.status === 'working' ? 'Preparing…' : 'Can’t read this file';
+  star.hidden = !p.featured;
+  where.textContent = p.location || issue || 'Needs a location';
+  where.classList.toggle('need', !p.location);
+  const project = state.projects.find(x => x.key === p.project);
+  what.textContent = p.location && issue ? issue : `${longDate(p.date)} · ${project ? project.title : p.project}`;
+  what.classList.toggle('need', Boolean(p.location && issue));
+  card.title = p.filename;
+}
+
+function pick(id, e) {
+  document.activeElement.blur();   // saves a half-typed field to the old selection
+  const order = state.photos.map(p => p.id);
+  if (e.shiftKey && anchor && order.includes(anchor)) {
+    const [a, b] = [order.indexOf(anchor), order.indexOf(id)].sort((x, y) => x - y);
+    if (!e.metaKey) selected.clear();
+    order.slice(a, b + 1).forEach(x => selected.add(x));
+  } else {
+    if (e.metaKey || e.ctrlKey) selected.has(id) ? selected.delete(id) : selected.add(id);
+    else selected = new Set([id]);
+    anchor = id;
+  }
+  render();
+  cards.get(id)?.focus({ preventScroll: true });
+}
+
+const chosen = () => state.photos.filter(p => selected.has(p.id));
+const shared = key => {
+  const values = new Set(chosen().map(p => p[key]));
+  return values.size === 1 ? [...values][0] : undefined;
+};
+
+function drawSide() {
+  const list = chosen();
+  $('fields').hidden = !list.length;
+  $('heading').textContent = !list.length ? 'Select photos to add details'
+    : list.length === 1 ? list[0].filename : `${list.length} photos selected`;
+  if (!list.length) return;
+
+  const dups = list.filter(p => p.duplicate);
+  $('dup').hidden = !dups.length;
+  $('dupText').textContent = dups.length === 1
+    ? `${dups[0].filename} is already in this project. If it’s the same photo, remove it from the desk.`
+    : `${dups.length} of these names are already in this project. Remove any that are the same photo.`;
+
+  const box = $('projects'), current = shared('project');
+  if (box.children.length !== state.projects.length) {
+    box.replaceChildren(...state.projects.map(p => {
+      const label = document.createElement('label'), radio = document.createElement('input');
+      label.className = 'choice';
+      radio.type = 'radio'; radio.name = 'project'; radio.value = p.key;
+      radio.onchange = () => edit({ project: p.key });
+      label.append(radio, p.title);
+      return label;
+    }));
+  }
+  box.querySelectorAll('input').forEach(r => { r.checked = r.value === current; });
+
+  const ids = list.map(p => p.id);
+  for (const key of ['location', 'neighborhood', 'date']) {
+    const input = $(key);
+    if (document.activeElement === input && String(input.ids) === String(ids)) continue;
+    const value = shared(key);
+    input.value = input.saved = value ?? '';
+    input.placeholder = value === undefined ? 'Different for each photo' : '';
+    input.ids = ids;
+  }
+  $('hoodField').hidden = !shared('location');
+  const featured = list.filter(p => p.featured).length;
+  $('featured').checked = featured === list.length;
+  $('featured').indeterminate = featured > 0 && featured < list.length;
+}
+
+/* ---- editing ---- */
+async function edit(changes, ids = [...selected]) {
+  for (const p of state.photos) if (ids.includes(p.id)) Object.assign(p, changes);
+  render();
+  try { await api('/api/edit', { ids, changes }); }
+  catch (e) { toast(e.message); }
+  await refresh();
+}
+
+function commitField(input) {
+  const value = input.value.trim();
+  if (!input.ids || value === input.saved) return;
+  input.saved = value;
+  edit({ [input.id]: value }, input.ids);
+}
+
+function combo(key, options) {
+  const input = $(key), list = $(key + 'List');
+  let at = -1;
+  const close = () => { list.hidden = true; at = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); };
+  const show = () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = options().filter(o => words.every(w => o.toLowerCase().includes(w)) && o !== input.value).slice(0, 40);
+    at = -1;
+    list.replaceChildren(...found.map((o, i) => {
+      const li = document.createElement('li');
+      li.id = `${key}-${i}`; li.textContent = o; li.setAttribute('role', 'option');
+      li.onmousedown = e => { e.preventDefault(); choose(o); };
+      return li;
+    }));
+    list.hidden = !found.length;
+    input.setAttribute('aria-expanded', String(found.length > 0));
+  };
+  const choose = o => { input.value = o; close(); commitField(input); };
+  input.onfocus = show;
+  input.oninput = show;
+  input.onblur = () => { close(); commitField(input); };
+  input.onkeydown = e => {
+    const items = [...list.children];
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !list.hidden) {
+      e.preventDefault();
+      at = (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items.forEach((li, i) => li.setAttribute('aria-selected', i === at));
+      items[at].scrollIntoView({ block: 'nearest' });
+      input.setAttribute('aria-activedescendant', items[at].id);
+    } else if (e.key === 'Enter') {
+      if (at >= 0 && !list.hidden) choose(items[at].textContent);
+      else { close(); commitField(input); }
+    } else if (e.key === 'Escape') { e.stopPropagation(); close(); }
+  };
+}
+combo('location', () => state.places);
+combo('neighborhood', () => state.neighborhoods);
+$('date').onchange = $('date').onblur = () => commitField($('date'));
+$('featured').onchange = e => edit({ featured: e.target.checked });
+$('keep').onclick = () => edit({ keepBoth: true }, chosen().filter(p => p.duplicate).map(p => p.id));
+
+async function removeSelected() {
+  const ids = [...selected];
+  if (!ids.length) return;
+  try {
+    await api('/api/remove', { ids });
+    toast(`Removed ${plural(ids.length, 'photo')} from the desk. Your originals are untouched.`);
+  } catch (e) { toast(e.message); }
+  refresh();
+}
+$('remove').onclick = removeSelected;
+$('all').onclick = () => { selected = new Set(state.photos.map(p => p.id)); render(); };
+$('none').onclick = () => { selected.clear(); render(); };
+document.addEventListener('keydown', e => {
+  if ($('dialog').open || e.target.matches('input') || !state?.photos.length) return;
+  if ((e.metaKey || e.ctrlKey) && e.key === 'a') { e.preventDefault(); $('all').click(); }
+  else if (e.key === 'Escape') $('none').click();
+});
+
+/* ---- adding ---- */
+async function addFiles(files) {
+  const good = files.filter(f => /\.(jpe?g|png|heic)$/i.test(f.name) && !f.name.startsWith('.'));
+  if (!good.length) return toast('Those aren’t photos the desk can use. Try JPEG, PNG or HEIC.');
+  const project = shared('project') || state.lastProject;
+  const added = new Set(), errors = [];
+  let already = 0;
+  uploading += good.length;
+  render();
+  const queue = good.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const worker = async () => {
+    for (let file; (file = queue.shift());) {
+      try {
+        const query = new URLSearchParams({ name: file.name, project });
+        const result = await api('/api/upload?' + query, file);
+        result.already ? already++ : added.add(result.id);
+      } catch (e) { errors.push(e.message); }
+      uploading--;
+      render();
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  if (added.size) selected = added;
+  await refresh();
+  if (errors.length) toast(errors[0] + (errors.length > 1 ? ` (${errors.length} photos weren’t added)` : ''));
+  else if (already) toast(`Skipped ${plural(already, 'photo')} already on the desk.`);
+}
+
+async function filesFromDrop(items) {
+  const entries = [...items].map(i => i.webkitGetAsEntry?.()).filter(Boolean), files = [];
+  const walk = async entry => {
+    if (entry.isFile) files.push(await new Promise((ok, no) => entry.file(ok, no)));
+    else {
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((ok, no) => reader.readEntries(ok, no));
+        if (!batch.length) break;
+        for (const child of batch) await walk(child);
+      }
+    }
+  };
+  for (const entry of entries) await walk(entry);
+  return files;
+}
+let depth = 0;
+const carriesFiles = e => e.dataTransfer?.types.includes('Files');
+addEventListener('dragenter', e => { if (carriesFiles(e)) { depth++; document.body.classList.add('dragging'); } });
+addEventListener('dragleave', e => { if (carriesFiles(e) && --depth <= 0) { depth = 0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', async e => {
+  e.preventDefault();
+  depth = 0;
+  document.body.classList.remove('dragging');
+  if (!state) return;
+  try { const files = await filesFromDrop(e.dataTransfer.items); if (files.length) addFiles(files); }
+  catch { toast('Couldn’t read what you dropped. Try Add photos instead.'); }
+});
+$('add').onclick = $('choose').onclick = () => $('files').click();
+$('files').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) addFiles(files); };
+
+/* ---- preview and publish ---- */
+$('preview').onclick = async () => {
+  const tab = window.open('', 'photo-desk-preview');   // opened now so it isn't blocked
+  if (tab) tab.document.body.textContent = 'Building the preview…';
+  $('preview').disabled = true;
+  try {
+    const { url } = await api('/api/preview', {});
+    if (tab) tab.location = url; else toast(`Allow pop-ups, or open ${url}`);
+  } catch (e) { tab?.close(); toast(e.message); }
+  $('preview').disabled = false;
+};
+
+function openDialog(title, body, buttons) {
+  $('dialogTitle').textContent = title;
+  $('dialogBody').replaceChildren(...body);
+  $('dialogRow').replaceChildren(...buttons.map(([text, action, main]) => {
+    const b = document.createElement('button');
+    b.className = 'btn' + (main ? ' main' : '');
+    b.textContent = text;
+    b.onclick = action;
+    return b;
+  }));
+  if (!$('dialog').open) $('dialog').showModal();
+}
+const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+const listOf = lines => { const ul = document.createElement('ul'); ul.append(...lines.map(l => el('li', l))); return ul; };
+
+$('publish').onclick = () => {
+  if (state.waiting) return startPublish([]);
+  const lines = state.projects.map(p => [p, state.photos.filter(x => x.project === p.key).length])
+    .filter(([, n]) => n).map(([p, n]) => `${plural(n, 'photo')} in ${p.title}`);
+  openDialog(`Publish ${plural(state.photos.length, 'photo')}?`,
+    [listOf(lines), el('p', 'They’ll be public on your site.')],
+    [['Cancel', closeDialog], ['Publish', () => startPublish([]), true]]);
+};
+
+async function startPublish(accepted) {
+  $('dialogRow').querySelectorAll('button').forEach(b => { b.disabled = true; });
+  try {
+    const result = await api('/api/publish', { accepted });
+    if (result.confirm) {
+      return openDialog('Publish these too?', [listOf(result.confirm)],
+        [['Cancel', closeDialog], ['Publish everything', () => startPublish(result.confirm), true]]);
+    }
+  } catch (e) {
+    return openDialog('Not published', [el('p', e.message)], [['Close', closeDialog, true]]);
+  }
+  refresh();
+}
+
+let progressShown = false;
+const STEPS = [['save', 'Save photos to the site'], ['upload', 'Upload to GitHub'], ['live', 'Wait for the site to update']];
+function drawProgress() {
+  const p = state.publishing;
+  if (p.phase === 'working' && p.step !== 'check') {
+    progressShown = true;
+    const ul = document.createElement('ul'), now = STEPS.findIndex(s => s[0] === p.step);
+    ul.id = 'steps';
+    STEPS.forEach(([, text], i) => {
+      const li = el('li', text);
+      li.className = i < now ? 'ok' : i === now ? 'now' : '';
+      ul.append(li);
+    });
+    openDialog('Publishing', [ul, el('p', p.step === 'live'
+      ? 'Everything is uploaded. You can close this page.' : 'Keep your Mac awake until the upload is done.')], []);
+  } else if (p.phase === 'done') {
+    const link = Object.assign(el('a', 'See them on your site'), { href: p.url, target: '_blank' });
+    openDialog(p.live ? `${plural(p.count, 'photo')} published` : 'Uploaded, not visible yet',
+      [p.live ? el('p', 'They’re live now.') : el('p', 'GitHub is taking longer than usual to update the site. Check again in a few minutes.'), link],
+      [['Done', dismiss, true]]);
+  } else if (p.phase === 'error') {
+    openDialog('Publishing stopped', [el('p', p.message), el('p', state.waiting
+      ? 'Your photos are saved. Choose Finish uploading to try again.' : 'Nothing was published, and your draft is still here.')],
+      [['Close', dismiss, true]]);
+  } else if (progressShown) { progressShown = false; $('dialog').close(); }
+}
+const closeDialog = () => $('dialog').close();
+async function dismiss() {
+  closeDialog();
+  try { await api('/api/dismiss', {}); } catch (e) { toast(e.message); }
+  refresh();
+}
+$('dialog').addEventListener('cancel', e => {
+  if (state.publishing.phase !== 'idle') { e.preventDefault(); if (state.publishing.phase !== 'working') dismiss(); }
+});
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+refresh();
+</script>
+</body>
+</html>

@@ -29,10 +29,10 @@ Path mode never deletes sources.
 
 After ingesting, run:  bundle exec ruby bin/photos caption <project>
 """
+import json
 import os
 import re
 import struct
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -48,104 +48,77 @@ SOURCE_EXTS = (".jpg", ".jpeg", ".png", ".heic")
 ORIENT_ROTATE = {3: 180, 6: 90, 8: 270}
 
 
-def read_orientation(path):
-    """EXIF orientation tag from a JPEG (1 if absent/unreadable)."""
-    if not path.lower().endswith((".jpg", ".jpeg")):
-        return 1
+def _load_tiff(path):
+    """(data, offset, endian) of a photo's EXIF TIFF block, or None."""
     with open(path, "rb") as fh:
-        data = fh.read(256 * 1024)
+        if path.lower().endswith(".heic"):
+            data = fh.read()  # HEIC keeps EXIF anywhere in the file
+        else:
+            data = fh.read(256 * 1024)
+    at = -1
+    while True:
+        at = data.find(b"Exif\x00\x00", at + 1)
+        if at < 0:
+            return None
+        head = data[at + 6:at + 10]
+        if head in (b"II*\x00", b"MM\x00*"):
+            return data, at + 6, "<" if head[:2] == b"II" else ">"
+
+
+def _ifd(data, t, endian, offset):
+    """{tag: position of its value field} for one IFD."""
+    at = t + offset
+    n = struct.unpack_from(endian + "H", data, at)[0]
+    return {struct.unpack_from(endian + "H", data, at + 2 + k * 12)[0]:
+            at + 2 + k * 12 + 8 for k in range(n)}
+
+
+def read_orientation(path):
+    """EXIF-style orientation of a JPEG or HEIC (1 if absent/unreadable)."""
     try:
-        if data[:2] != b"\xff\xd8":
-            return 1
-        i = 2
-        while i < len(data) - 4:
-            if data[i] != 0xFF:
-                return 1
-            marker = data[i + 1]
-            if marker == 0xDA:
-                return 1
-            length = struct.unpack_from(">H", data, i + 2)[0]
-            if marker == 0xE1 and data[i + 4:i + 10] == b"Exif\x00\x00":
-                t = i + 10
-                endian = "<" if data[t:t + 2] == b"II" else ">"
-                ifd = t + struct.unpack_from(endian + "I", data, t + 4)[0]
-                n = struct.unpack_from(endian + "H", data, ifd)[0]
-                for k in range(n):
-                    e = ifd + 2 + k * 12
-                    if struct.unpack_from(endian + "H", data, e)[0] == 0x0112:
-                        return struct.unpack_from(endian + "H", data, e + 8)[0]
-                return 1
-            i += 2 + length
-    except Exception:
+        if path.lower().endswith(".heic"):
+            # HEIC viewers follow the irot box (quarter turns counter-clockwise)
+            with open(path, "rb") as fh:
+                data = fh.read(256 * 1024)
+            at = data.find(b"irot")
+            return {1: 8, 2: 3, 3: 6}.get(data[at + 4] & 3, 1) if at >= 0 else 1
+        found = _load_tiff(path)
+        if found:
+            data, t, endian = found
+            first = struct.unpack_from(endian + "I", data, t + 4)[0]
+            at = _ifd(data, t, endian, first).get(0x0112)
+            if at:
+                return struct.unpack_from(endian + "H", data, at)[0]
+    except (struct.error, IndexError):
         pass
     return 1
 
 
-def _jpeg_date_time_original(path):
-    """DateTimeOriginal (0x9003) from a JPEG's Exif sub-IFD, or None."""
-    if not path.lower().endswith((".jpg", ".jpeg")):
-        return None
-    with open(path, "rb") as fh:
-        data = fh.read(256 * 1024)
-    try:
-        if data[:2] != b"\xff\xd8":
-            return None
-        i = 2
-        while i < len(data) - 4:
-            if data[i] != 0xFF:
-                return None
-            marker = data[i + 1]
-            if marker == 0xDA:
-                return None
-            length = struct.unpack_from(">H", data, i + 2)[0]
-            if marker == 0xE1 and data[i + 4:i + 10] == b"Exif\x00\x00":
-                t = i + 10
-                endian = "<" if data[t:t + 2] == b"II" else ">"
-                ifd = t + struct.unpack_from(endian + "I", data, t + 4)[0]
-                n = struct.unpack_from(endian + "H", data, ifd)[0]
-                for k in range(n):
-                    e = ifd + 2 + k * 12
-                    if struct.unpack_from(endian + "H", data, e)[0] == 0x8769:
-                        sub = t + struct.unpack_from(endian + "I", data, e + 8)[0]
-                        m = struct.unpack_from(endian + "H", data, sub)[0]
-                        for j in range(m):
-                            se = sub + 2 + j * 12
-                            if struct.unpack_from(endian + "H", data, se)[0] == 0x9003:
-                                off = t + struct.unpack_from(endian + "I", data, se + 8)[0]
-                                raw = data[off:off + 19].decode("ascii", "replace")
-                                dm = re.match(r"(\d{4}):(\d{2}):(\d{2})", raw)
-                                if dm:
-                                    return f"{dm.group(1)}-{dm.group(2)}-{dm.group(3)}"
-                        return None
-                return None
-            i += 2 + length
-    except Exception:
-        pass
-    return None
-
-
 def exif_date(path):
-    """Capture date as YYYY-MM-DD, or None.
+    """Capture date (EXIF DateTimeOriginal) as YYYY-MM-DD, or None.
 
-    JPEGs: EXIF DateTimeOriginal or nothing — sips' `creation` property
-    is deliberately NOT used (Lightroom exports carry the export
-    timestamp there), and Spotlight falls back to the filesystem date
-    for EXIF-less files, which would stamp a plausible-but-wrong date.
-    Non-JPEG (HEIC): Spotlight's content-creation date, reported in UTC,
-    so a late-evening shot can land on the next calendar day.
+    sips' `creation` property and Spotlight are deliberately NOT used:
+    Lightroom exports carry the export timestamp there, and Spotlight falls
+    back to the filesystem date, which would stamp a plausible-but-wrong date.
     """
-    if path.lower().endswith((".jpg", ".jpeg")):
-        return _jpeg_date_time_original(path)
     try:
-        out = subprocess.run(
-            ["mdls", "-name", "kMDItemContentCreationDate", "-raw", path],
-            capture_output=True, text=True, timeout=30).stdout
-        m = re.search(r"(\d{4})-(\d{2})-(\d{2})", out)
-        if m:
-            return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
-    except Exception:
-        pass
-    return None
+        found = _load_tiff(path)
+        if not found:
+            return None
+        data, t, endian = found
+        first = struct.unpack_from(endian + "I", data, t + 4)[0]
+        sub = _ifd(data, t, endian, first).get(0x8769)
+        if not sub:
+            return None
+        sub = struct.unpack_from(endian + "I", data, sub)[0]
+        at = _ifd(data, t, endian, sub).get(0x9003)
+        if not at:
+            return None
+        off = t + struct.unpack_from(endian + "I", data, at)[0]
+        m = re.match(rb"(\d{4}):(\d{2}):(\d{2})", data[off:off + 10])
+        return "-".join(g.decode() for g in m.groups()) if m else None
+    except (struct.error, IndexError):
+        return None
 
 
 def filename_date(name):
@@ -156,21 +129,22 @@ def filename_date(name):
     return None
 
 
-def yaml_stub(project, filename, date):
-    """Append a stub entry (blank location) unless the filename is present."""
+def yaml_entry(project, filename, date, location="", featured=False):
+    """Append a photo's entry (unless present). A blank location is a stub."""
     path = os.path.join(DATA_DIR, f"{project}.yml")
+    content = ""
     if os.path.exists(path):
-        with open(path) as fh:
+        with open(path, encoding="utf-8") as fh:
             content = fh.read()
         if re.search(rf"^- filename:\s*{re.escape(filename)}\s*$",
                      content, re.MULTILINE):
             return False
-        sep = "" if content.endswith("\n\n") or not content else "\n"
-    else:
-        sep = ""
-        content = None
-    with open(path, "a") as fh:
-        fh.write(f'{sep}- filename: {filename}\n  location: ""\n  date: {date}\n')
+    sep = "" if not content or content.endswith("\n\n") else \
+          "\n" if content.endswith("\n") else "\n\n"
+    quoted = json.dumps(location, ensure_ascii=False)
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(f"{sep}- filename: {filename}\n  location: {quoted}\n"
+                 f"  date: {date}\n" + ("  featured: true\n" if featured else ""))
     return True
 
 
@@ -208,7 +182,7 @@ def ingest_one(project, src, dry=False, delete_after=False):
     sizes.setdefault(project, {})[name] = make_web_sizes(
         src, project, name, rotate_deg)
     save_sizes(sizes)
-    stub_added = yaml_stub(project, name, date)
+    stub_added = yaml_entry(project, name, date)
     if delete_after:
         os.remove(src)
 

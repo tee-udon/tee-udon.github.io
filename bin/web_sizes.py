@@ -14,7 +14,7 @@
 _data/photography/<project>.yml. EXIF/XMP/IPTC (including GPS) is dropped; the
 ICC color profile is kept. Photos are never upscaled.
 
-This is a library used by bin/ingest.py. Requires cwebp (`brew install webp`).
+This is a library used by bin/photo_desk.py and bin/ingest.py. Requires cwebp (`brew install webp`).
 """
 import json
 import os
@@ -38,8 +38,8 @@ def dims(path):
     return (vals[0], vals[1]) if len(vals) == 2 else None
 
 
-def web_path(project, size, name):
-    return os.path.join(WEB_ROOT, project, str(size), name + ".webp")
+def web_path(project, size, name, root=WEB_ROOT):
+    return os.path.join(root, project, str(size), name + ".webp")
 
 
 def fit(w, h, edge):
@@ -54,7 +54,7 @@ def _run(cmd):
         raise RuntimeError(r.stderr.strip() or f"{cmd[0]} failed")
 
 
-def make_web_sizes(src, project, name, rotate_deg=0):
+def make_web_sizes(src, project, name, rotate_deg=0, root=WEB_ROOT):
     """Write every web size for one photo; return its {w, h} record."""
     with tempfile.TemporaryDirectory() as tmp:
         if rotate_deg or not src.lower().endswith((".jpg", ".jpeg", ".png")):
@@ -75,7 +75,7 @@ def make_web_sizes(src, project, name, rotate_deg=0):
                 targets[edge] = fit(w, h, edge)
 
         for edge, (tw, th) in targets.items():
-            dest = web_path(project, edge, name)
+            dest = web_path(project, edge, name, root)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             part = dest + ".part"
             cmd = ["cwebp", "-quiet", "-m", "6", "-sharp_yuv",
@@ -93,13 +93,13 @@ def make_web_sizes(src, project, name, rotate_deg=0):
 def load_sizes():
     if not os.path.exists(SIZES_PATH):
         return {}
-    with open(SIZES_PATH) as fh:
+    with open(SIZES_PATH, encoding="utf-8") as fh:
         return json.load(fh)
 
 
 def save_sizes(sizes):
     part = SIZES_PATH + ".part"
-    with open(part, "w") as fh:
+    with open(part, "w", encoding="utf-8") as fh:
         json.dump(sizes, fh, indent=1, sort_keys=True, ensure_ascii=False)
         fh.write("\n")
     os.replace(part, SIZES_PATH)

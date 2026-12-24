@@ -6,3 +6,5 @@ Gemfile.lock
 vendor
 cheat-sheet.html
 .claude/__pycache__/
+.photo-desk/
+__pycache__/
