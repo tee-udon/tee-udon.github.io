@@ -4,7 +4,8 @@
   <button type="button" class="glance-btn glance-next" aria-label="Next photo">&#8250;</button>
   <figure class="glance-stage">
     <div class="glance-imgwrap">
-      <img class="glance-img" src="" alt="" draggable="false">
+      <img class="glance-thumb" alt="" aria-hidden="true" draggable="false">
+      <img class="glance-img" alt="" draggable="false">
       <div class="shield"></div>
     </div>
     <figcaption class="glance-caption">
@@ -50,8 +51,14 @@
     max-width: 92vw;
   }
 
+  /* --w/--h are the photo's largest available pixels, set per photo. The box
+     takes its final size at once, so the thumbnail and the sharp version
+     line up exactly and nothing jumps. */
   .glance-imgwrap {
     position: relative;
+    width: min(92vw, calc(84vh * var(--w, 3) / var(--h, 2)), calc(var(--w, 3) * 1px));
+    aspect-ratio: var(--w, 3) / var(--h, 2);
+    background: #1a1a1a;
     transform: scale(0.985);
     transition: transform 0.2s ease;
   }
@@ -60,17 +67,24 @@
     transform: scale(1);
   }
 
+  .glance-thumb,
   .glance-img {
+    position: absolute;
+    inset: 0;
     display: block;
-    max-width: 92vw;
-    max-height: 84vh;
-    opacity: 0;
-    transition: opacity 0.25s ease;
+    width: 100%;
+    height: 100%;
     -webkit-touch-callout: none;
   }
 
+  .glance-img {
+    opacity: 0;
+  }
+
+  /* transition only on the way in: the previous photo must vanish at once */
   .glance-img.is-loaded {
     opacity: 1;
+    transition: opacity 0.25s ease;
   }
 
   .glance-caption {
@@ -195,6 +209,8 @@
     const glance = document.getElementById('glance');
     if (!glance) return;
 
+    const wrapEl = glance.querySelector('.glance-imgwrap');
+    const thumbEl = glance.querySelector('.glance-thumb');
     const imgEl = glance.querySelector('.glance-img');
     const locEl = glance.querySelector('.glance-loc');
     const dateEl = glance.querySelector('.glance-date');
@@ -208,13 +224,26 @@
     let pushedState = false;
     let lastFocused = null;
 
-    function fullSrc(item) {
-      const img = item.querySelector('img');
-      return item.dataset.full || (img && img.getAttribute('src')) || '';
+    function srcFor(item, size) {
+      return item.dataset.base + size + '/' +
+        encodeURIComponent(item.dataset.filename) + '.webp';
+    }
+
+    // The smallest version that still looks sharp on this screen.
+    function viewerSrc(item) {
+      const w = Number(item.dataset.w), h = Number(item.dataset.h);
+      const long = Math.max(w, h);
+      if (!(long > 1600)) return srcFor(item, 1600);
+      const saveData = navigator.connection && navigator.connection.saveData;
+      const scale = Math.min(window.innerWidth * 0.92 / w,
+                             window.innerHeight * 0.84 / h, 1);
+      const needed = long * scale * (window.devicePixelRatio || 1);
+      // up to 10% short of exact is not visible, and saves over half the bytes
+      return srcFor(item, !saveData && needed > 1600 * 1.1 ? 2560 : 1600);
     }
 
     function filenameOf(item) {
-      return fullSrc(item).split('/').pop();
+      return item.dataset.filename;
     }
 
     function isOpen() {
@@ -225,22 +254,34 @@
       const item = items[index];
       if (!item) return;
       const gridImg = item.querySelector('img');
+      const src = viewerSrc(item);
+      wrapEl.style.setProperty('--w', item.dataset.w || 3);
+      wrapEl.style.setProperty('--h', item.dataset.h || 2);
       imgEl.classList.remove('is-loaded');
-      imgEl.src = fullSrc(item);
+      // clear first so the previous photo never shows in the new one's frame
+      thumbEl.removeAttribute('src');
+      thumbEl.src = srcFor(item, 600);
+      imgEl.removeAttribute('src');
+      imgEl.src = src;
       imgEl.alt = (gridImg && gridImg.alt) || '';
       locEl.textContent = item.dataset.location || '';
       dateEl.textContent = item.dataset.datelabel || '';
       counterEl.textContent = (index + 1) + ' / ' + items.length;
-      // preload neighbours for instant navigation
-      [index - 1, index + 1].forEach(function(i) {
-        const n = items[(i + items.length) % items.length];
-        if (n && n !== item) new Image().src = fullSrc(n);
-      });
     }
 
     imgEl.addEventListener('load', function() {
       imgEl.classList.add('is-loaded');
+      preloadNeighbours();
     });
+
+    // Runs once the open photo has arrived, so neighbours never compete with it.
+    function preloadNeighbours() {
+      if (!isOpen()) return;
+      [index + 1, index - 1].forEach(function(i) {
+        const n = items[(i + items.length) % items.length];
+        if (n && n !== items[index]) new Image().src = viewerSrc(n);
+      });
+    }
 
     function open(item) {
       // one continuous sequence across every grid on the page
@@ -267,6 +308,7 @@
       glance.classList.remove('is-open');
       glance.hidden = true;
       imgEl.removeAttribute('src');
+      thumbEl.removeAttribute('src');
       imgEl.classList.remove('is-loaded');
       document.body.style.overflow = '';
       if (pushedState && !fromPopstate) history.back();

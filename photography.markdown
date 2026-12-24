@@ -15,7 +15,7 @@ But not everything in life can be explained by logic. Connecting with strangers.
   {% for project in projects %}
   <a href="{{ project.url | relative_url }}" class="project-card">
     <div class="project-cover">
-      <img src="/assets/photography_lowres/{{ project.data_key }}/{{ project.cover }}" alt="{{ project.title }}">
+      <img src="/assets/photography_web/{{ project.data_key }}/600/{{ project.cover }}.webp" alt="{{ project.title }}">
     </div>
     <h2 class="project-title">{{ project.title }}</h2>
     {% if project.blurb %}<p class="project-blurb">{{ project.blurb }}</p>{% endif %}

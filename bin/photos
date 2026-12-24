@@ -9,22 +9,18 @@
 #   bundle exec ruby bin/photos caption [project] # Interactively caption photos missing metadata
 #   bundle exec ruby bin/photos help
 #
-# Date detection order: filename pattern (IMG_YYYYMMDD_HHMMSS) → EXIF DateTimeOriginal.
+# Dates come from the filename pattern (IMG_YYYYMMDD_HHMMSS). bin/ingest.py reads
+# EXIF dates from the originals; the web copies in this repo carry no EXIF.
 
 require "base64"
 require "date"
+require "json"
 
 ROOT       = File.expand_path("..", __dir__)
-ASSETS_DIR = File.join(ROOT, "assets/photography_lowres")
+WEB_DIR    = File.join(ROOT, "assets/photography_web")
+SIZES_PATH = File.join(ROOT, "_data/photo_sizes.json")
 DATA_DIR   = File.join(ROOT, "_data/photography")
 PLACEHOLDER_DATE = "2026-01-01"
-
-begin
-  require "exifr/jpeg"
-  HAS_EXIFR = true
-rescue LoadError
-  HAS_EXIFR = false
-end
 
 # Terminals that support iTerm2's inline image escape sequence.
 # Set PHOTOS_NO_INLINE=1 to force-disable.
@@ -50,15 +46,15 @@ rescue StandardError
 end
 
 def projects
-  Dir.children(ASSETS_DIR)
-     .select { |f| File.directory?(File.join(ASSETS_DIR, f)) }
+  Dir.children(DATA_DIR)
+     .select { |f| f.end_with?(".yml") && !f.start_with?(".") }
+     .map { |f| File.basename(f, ".yml") }
      .sort
 end
 
 def photo_files(project)
-  Dir.children(File.join(ASSETS_DIR, project))
-     .select { |f| f.match?(/\.(jpe?g|png)$/i) }
-     .sort
+  return [] unless File.exist?(SIZES_PATH)
+  JSON.parse(File.read(SIZES_PATH)).fetch(project, {}).keys.sort
 end
 
 def yaml_path(project)
@@ -94,18 +90,6 @@ def filename_to_date(filename)
   end
 end
 
-def exif_to_date(filepath)
-  return nil unless HAS_EXIFR && filepath.match?(/\.jpe?g$/i)
-  EXIFR::JPEG.new(filepath).date_time_original&.to_date
-rescue StandardError
-  nil
-end
-
-def detect_date(project, filename)
-  filename_to_date(filename) ||
-    exif_to_date(File.join(ASSETS_DIR, project, filename))
-end
-
 # Quote a string as a YAML double-quoted scalar (always safe).
 def yq(value)
   '"' + value.to_s.gsub("\\", "\\\\").gsub('"', '\\"') + '"'
@@ -136,8 +120,6 @@ def cmd_status
 end
 
 def cmd_fix_dates(dry_run: false)
-  warn "Note: exifr not loaded — only filenames with embedded dates will be fixable." unless HAS_EXIFR
-
   total_fixed = 0
   total_unfixable = 0
 
@@ -155,7 +137,7 @@ def cmd_fix_dates(dry_run: false)
         current_filename = $1
       elsif current_filename && line =~ /^(\s+)date:\s*#{Regexp.escape(PLACEHOLDER_DATE)}\s*$/
         indent = $1
-        detected = detect_date(project, current_filename)
+        detected = filename_to_date(current_filename)
         if detected
           new_line = "#{indent}date: #{detected.strftime('%Y-%m-%d')}\n"
           if dry_run
@@ -179,7 +161,6 @@ def cmd_fix_dates(dry_run: false)
 
   puts
   puts "Total: #{total_fixed} fixed, #{total_unfixable} could not detect date"
-  puts "(Run `bundle install` to enable EXIF for the unchanged ones.)" unless HAS_EXIFR
 end
 
 def prompt(label, default = nil)
@@ -267,9 +248,9 @@ def cmd_caption(project_filter = nil)
     path = yaml_path(project)
 
     queue.each_with_index do |filename, i|
-      filepath = File.join(ASSETS_DIR, project, filename)
+      filepath = File.join(WEB_DIR, project, "1600", "#{filename}.webp")
       existing = entries_by_name[filename]
-      detected = detect_date(project, filename)
+      detected = filename_to_date(filename)
 
       puts "[#{i + 1}/#{queue.size}] #{filename}"
       rendered = render_inline_image(filepath)
@@ -328,7 +309,7 @@ when nil, "help", "--help", "-h"
       caption [project]    Walk through uncaptioned photos and prompt for metadata
       help                 This message
 
-    Date detection: filename pattern (IMG_YYYYMMDD_HHMMSS) first, then EXIF.
+    Date detection: filename pattern (IMG_YYYYMMDD_HHMMSS).
 
     Run via: bundle exec ruby bin/photos <command>
   HELP

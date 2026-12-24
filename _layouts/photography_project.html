@@ -11,11 +11,9 @@ layout: default
 
 <p style="color: #999; font-size: 0.85em; margin-top: 28px;">Click any photo to view it larger</p>
 
-{% assign project_path = "/assets/photography_lowres/" | append: page.data_key | append: "/" %}
-{% assign display_path = "/assets/photography_display/" | append: page.data_key | append: "/" %}
-{% assign display_files = site.static_files | where_exp: "f", "f.path contains display_path" | map: "name" %}
+{% assign web_path = "/assets/photography_web/" | append: page.data_key | append: "/" %}
+{% assign sizes = site.data.photo_sizes[page.data_key] %}
 {% assign metadata = site.data.photography[page.data_key] %}
-{% assign project_files = site.static_files | where_exp: "f", "f.path contains project_path" | sort: "name" %}
 {% if metadata %}
   {% assign meta_filenames = metadata | map: "filename" %}
 {% else %}
@@ -31,9 +29,9 @@ layout: default
       <div class="photo-item"
            data-location="{{ photo.location | escape }}"
            data-datelabel="{{ photo.date | date: '%B %Y' }}"
-           {% if display_files contains photo.filename %}data-full="{{ display_path }}{{ photo.filename }}"{% endif %}>
+           {% include photo_data.html filename=photo.filename %}>
         <div class="image-wrapper">
-          <img src="{{ project_path }}{{ photo.filename }}" alt="{{ photo.location }}">
+          <img src="{{ web_path }}600/{{ photo.filename }}.webp" alt="{{ photo.location | escape }}" loading="lazy" decoding="async">
           <div class="shield"></div>
         </div>
         <div class="caption">
@@ -69,9 +67,9 @@ layout: default
          {% if photo.date %}data-month="{{ photo.date | date: '%Y-%m' }}"{% endif %}
          data-location="{{ photo.location | escape }}"
          data-datelabel="{{ photo.date | date: '%B %Y' }}"
-         {% if display_files contains photo.filename %}data-full="{{ display_path }}{{ photo.filename }}"{% endif %}>
+         {% include photo_data.html filename=photo.filename %}>
       <div class="image-wrapper">
-        <img src="{{ project_path }}{{ photo.filename }}" alt="{{ photo.location }}">
+        <img src="{{ web_path }}600/{{ photo.filename }}.webp" alt="{{ photo.location | escape }}" loading="lazy" decoding="async">
         <div class="shield"></div>
       </div>
 
@@ -82,12 +80,13 @@ layout: default
     </div>
     {% endfor %}
   {% endif %}
-  {% for file in project_files %}
-    {% unless meta_filenames contains file.name %}
+  {% for size in sizes %}
+    {% assign size_name = size[0] %}
+    {% unless meta_filenames contains size_name %}
     <div class="photo-item" data-timestamp="0"
-         {% if display_files contains file.name %}data-full="{{ display_path }}{{ file.name }}"{% endif %}>
+         {% include photo_data.html filename=size_name %}>
       <div class="image-wrapper">
-        <img src="{{ file.path }}" alt="">
+        <img src="{{ web_path }}600/{{ size_name }}.webp" alt="" loading="lazy" decoding="async">
         <div class="shield"></div>
       </div>
     </div>

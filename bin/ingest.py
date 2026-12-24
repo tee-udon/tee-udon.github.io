@@ -5,18 +5,17 @@ You export each photo from Lightroom exactly once (full resolution, into the
 usual dated shoot folder). This tool takes your picks and generates everything
 the site needs:
 
-  assets/photography_lowres/<project>/<name>    2048px long edge (grid)
-  assets/photography_display/<project>/<name>   2560px long edge (lightbox),
-                                                only when the source is larger
-                                                than 2048px
+  assets/photography_web/<project>/<size>/      WebP at 600, 1600 and 2560px
+                                                (see bin/web_sizes.py)
+  _data/photo_sizes.json                        the photo's pixel dimensions
   _data/photography/<project>.yml               stub entry with the capture
                                                 date from EXIF and a blank
                                                 location for `bin/photos
                                                 caption` to fill
 
-All generated files are JPEG q85 with EXIF/XMP/IPTC stripped (several iPhone
-exports carry GPS coordinates; the ICC color profile is kept) and EXIF
-rotation baked into the pixels. PNG/HEIC sources are converted to JPEG.
+All generated files have EXIF/XMP/IPTC stripped (several iPhone exports carry
+GPS coordinates; the ICC color profile is kept) and EXIF rotation baked into
+the pixels.
 
 Usage:
     python3 bin/ingest.py                      # inbox mode (see below)
@@ -32,23 +31,17 @@ After ingesting, run:  bundle exec ruby bin/photos caption <project>
 """
 import os
 import re
-import shutil
 import struct
 import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from make_display import strip_metadata, dims
+from web_sizes import dims, load_sizes, make_web_sizes, save_sizes
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOWRES_ROOT = os.path.join(REPO, "assets/photography_lowres")
-DISPLAY_ROOT = os.path.join(REPO, "assets/photography_display")
 DATA_DIR = os.path.join(REPO, "_data/photography")
 INBOX = "/Volumes/T7/Pictures/picks"
 
-GRID_TARGET = 2048
-DISPLAY_TARGET = 2560
-QUALITY = "85"
 PLACEHOLDER_DATE = "2026-01-01"  # bin/photos' placeholder; fix-dates targets it
 SOURCE_EXTS = (".jpg", ".jpeg", ".png", ".heic")
 # EXIF orientation -> degrees clockwise to bake in (mirrored variants warned)
@@ -163,31 +156,6 @@ def filename_date(name):
     return None
 
 
-def make_size(src, dest, target, rotate_deg):
-    """Write dest as JPEG q85 <= target px long edge, rotated, stripped."""
-    w, h = dims(src)
-    needs_convert = not src.lower().endswith((".jpg", ".jpeg"))
-    if max(w, h) > target:
-        cmd = ["sips", "-s", "format", "jpeg", "-s", "formatOptions", QUALITY,
-               "-Z", str(target), src, "--out", dest]
-    elif needs_convert:
-        cmd = ["sips", "-s", "format", "jpeg", "-s", "formatOptions", QUALITY,
-               src, "--out", dest]
-    else:
-        shutil.copyfile(src, dest)
-        cmd = None
-    if cmd:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-        if r.returncode != 0:
-            raise RuntimeError(r.stderr.strip())
-    if rotate_deg:
-        r = subprocess.run(["sips", "-r", str(rotate_deg), dest],
-                           capture_output=True, text=True, timeout=120)
-        if r.returncode != 0:
-            raise RuntimeError(r.stderr.strip())
-    strip_metadata(dest)
-
-
 def yaml_stub(project, filename, date):
     """Append a stub entry (blank location) unless the filename is present."""
     path = os.path.join(DATA_DIR, f"{project}.yml")
@@ -212,9 +180,8 @@ def ingest_one(project, src, dry=False, delete_after=False):
     if ext.lower() not in (".jpg", ".jpeg"):
         name = stem + ".jpg"
 
-    lowres_dest = os.path.join(LOWRES_ROOT, project, name)
-    display_dest = os.path.join(DISPLAY_ROOT, project, name)
-    if os.path.exists(lowres_dest):
+    sizes = load_sizes()
+    if name in sizes.get(project, {}):
         print(f"  skip {project}/{name}: already in portfolio")
         return False
 
@@ -223,7 +190,6 @@ def ingest_one(project, src, dry=False, delete_after=False):
         print(f"  skip {project}/{name}: unreadable image")
         return False
     long_edge = max(d)
-    wants_display = long_edge > GRID_TARGET
 
     date = exif_date(src) or filename_date(name) or PLACEHOLDER_DATE
     orientation = read_orientation(src)
@@ -234,37 +200,28 @@ def ingest_one(project, src, dry=False, delete_after=False):
 
     if dry:
         print(f"  would ingest {project}/{name}: {long_edge}px source, "
-              f"grid{' + display' if wants_display else ' only'}, date {date}"
+              f"date {date}"
               f"{' (placeholder)' if date == PLACEHOLDER_DATE else ''}")
         return True
 
-    os.makedirs(os.path.dirname(lowres_dest), exist_ok=True)
-    make_size(src, lowres_dest, GRID_TARGET, rotate_deg)
-    if wants_display:
-        os.makedirs(os.path.dirname(display_dest), exist_ok=True)
-        make_size(src, display_dest, DISPLAY_TARGET, rotate_deg)
+    # raises (keeping the staged source) unless every size verifies
+    sizes.setdefault(project, {})[name] = make_web_sizes(
+        src, project, name, rotate_deg)
+    save_sizes(sizes)
     stub_added = yaml_stub(project, name, date)
-
-    ok = dims(lowres_dest) is not None and os.path.getsize(lowres_dest) > 0
-    if wants_display:
-        ok = ok and dims(display_dest) is not None \
-             and os.path.getsize(display_dest) > 0
-    if not ok:
-        raise RuntimeError(f"{project}/{name}: generated files failed "
-                           "verification, staged source kept")
     if delete_after:
         os.remove(src)
 
     print(f"  ingested {project}/{name} "
-          f"(grid{' + display' if wants_display else ''}, date {date}"
+          f"(date {date}"
           f"{', yaml stub' if stub_added else ''})")
     return True
 
 
 def known_projects():
     return sorted(
-        d for d in os.listdir(LOWRES_ROOT)
-        if os.path.isdir(os.path.join(LOWRES_ROOT, d)))
+        os.path.splitext(f)[0] for f in os.listdir(DATA_DIR)
+        if f.endswith(".yml") and not f.startswith("."))
 
 
 def source_files(path):

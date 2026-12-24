@@ -45,7 +45,7 @@ sitemap: false
       <category term="photography" label="Photography project"/>
       {% if entry.blurb %}<summary type="text">{{ entry.blurb | xml_escape }}</summary>{% endif %}
       <content type="html"><![CDATA[
-        {% if entry.cover %}<p><a href="{{ entry_url }}"><img src="{{ '/assets/photography_lowres/' | append: entry.data_key | append: '/' | append: entry.cover | absolute_url }}" alt="{{ entry_title | escape }}" style="max-width:100%;height:auto;"/></a></p>{% endif %}
+        {% if entry.cover %}<p><a href="{{ entry_url }}"><img src="{{ '/assets/photography_web/' | append: entry.data_key | append: '/1600/' | append: entry.cover | append: '.webp' | absolute_url }}" alt="{{ entry_title | escape }}" style="max-width:100%;height:auto;"/></a></p>{% endif %}
         {% if entry.blurb %}<p>{{ entry.blurb }}</p>{% endif %}
         <p><a href="{{ entry_url }}">Read the project on tee-udon.github.io →</a></p>
       ]]></content>
