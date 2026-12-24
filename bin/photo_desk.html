@@ -159,8 +159,14 @@
     background: var(--paper); border: 1px solid var(--line); border-radius: 12px;
   }
   dialog::backdrop { background: rgb(0 0 0 / .45); }
+  .ask { margin: 10px 0; padding: 12px; border: 1px solid var(--line); border-left: 4px solid var(--pick); border-radius: 7px; overflow-wrap: anywhere; }
+  .ask p { margin: 0; } .ask .answers { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ask .answers:not(:empty) { margin-top: 10px; } .ask .btn { text-align: left; white-space: normal; }
+  .place .thumbs > img { border-radius: 5px; }
+  .place .fix { align-items: baseline; margin-bottom: 6px; } .place input[type=text] { width: 100%; }
+  #again { text-align: left; overflow-wrap: anywhere; } #again[hidden] { display: none; }
   dialog.wide { width: min(680px, calc(100vw - 32px)); max-width: none; }
-  .places { max-height: 56vh; overflow: auto; margin: 0 0 16px; border-top: 1px solid var(--line); }
+  .places { outline: 0; max-height: 56vh; overflow: auto; margin: 0 0 16px; border-top: 1px solid var(--line); }
   .place { padding: 12px 0; border-bottom: 1px solid var(--line); }
   .place h3 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
   .place .thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
@@ -225,7 +231,8 @@
       <div class="views" role="group" aria-label="Show"><button id="viewAll"></button><button id="viewPicks"></button></div>
       <button class="link" id="all">Select all</button>
       <button class="link" id="none">Clear selection</button>
-      <span class="keys"><kbd>←→↑↓</kbd> move <kbd>P</kbd> pick <kbd>Space</kbd> large <kbd>Enter</kbd> caption <kbd>⌫</kbd> remove <kbd>⌘Z</kbd> undo</span>
+      <button class="link" id="captions">Check published captions</button>
+      <span class="keys"><kbd>←→↑↓</kbd> move <kbd>P</kbd> pick <kbd>L</kbd> last location <kbd>Space</kbd> large <kbd>Enter</kbd> caption <kbd>⌫</kbd> remove <kbd>⌘Z</kbd> undo</span>
       <div id="storage"><div class="track" aria-hidden="true"><i id="used"></i><i id="adding"></i></div><p id="storageText"></p></div>
     </div>
     <div id="sheet" role="listbox" aria-multiselectable="true" aria-label="Photos to publish"></div>
@@ -241,7 +248,9 @@
       <div class="field">
         <label for="location">Location</label>
         <div class="combo"><input type="text" id="location" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="locationList"><ul id="locationList" role="listbox" hidden></ul></div>
-        <p class="hint">Shown under the photo, like “Lloyd Lake, Golden Gate Park”.</p>
+        <p class="hint">Shown under the photo, like “Lloyd Lake, Golden Gate Park”. Press Enter to look up a new place on OpenStreetMap and go on.</p>
+        <button class="link" id="again" hidden></button>
+        <div id="ask" aria-live="polite"></div>
       </div>
       <div class="field" id="pinField" hidden>
         <div class="pinHead"><span>On the map</span><button class="link" id="streets">Show streets</button></div>
@@ -314,7 +323,7 @@ async function refresh() {
     if (state.skipped > skipped) toast(`Skipped ${plural(state.skipped - skipped, 'photo')} already on the desk.`);
     skipped = state.skipped;
     busy = uploading > 0 || state.publishing.phase === 'working' ||
-      state.photos.some(p => p.status === 'working');
+      state.looking.length > 0 || state.photos.some(p => p.status === 'working');
     render();
   } catch (e) { toast(e.message); }
   refreshTimer = setTimeout(refresh, busy ? 1000 : 30000);
@@ -374,6 +383,13 @@ function render() {
       b.className = 'link';
       b.textContent = `${stuck.length} need${stuck.length === 1 ? 's' : ''} attention`;
       b.onclick = () => { if (picks().length) view = 'picks'; selected = new Set(stuck.map(p => p.id)); render(); };
+      summary.append(' · ', b);
+    }
+    const unsure = unsurePlaces(state.photos);
+    if (unsure.length) {
+      const b = el('button', `${plural(unsure.length, 'place')} to check`);
+      b.className = 'link';
+      b.onclick = () => openPlaces(unsure);
       summary.append(' · ', b);
     }
   }
@@ -551,6 +567,12 @@ function drawSide() {
     input.placeholder = value === undefined ? 'Different for each photo' : '';
     input.ids = ids;
   }
+  const last = state.lastLocation;
+  $('again').hidden = !last || last === shared('location');
+  $('again').textContent = `Same as last: ${last}`;
+  const asking = shared('location'), ask = asking ? questionBox(asking, refresh) : null;
+  const print = asking + JSON.stringify([state.questions[asking], state.odd[asking], state.looking.includes(asking)]);
+  if ($('ask').print !== print) { $('ask').print = print; $('ask').replaceChildren(...ask ? [ask] : []); }
   drawPin();
   const order = shown();
   $('next').disabled = selected.has(order[order.length - 1].id);
@@ -607,14 +629,12 @@ $('findPin').onclick = async () => {
   const place = shared('location');
   $('findPin').disabled = true;
   try {
-    const { pin, name, near } = await api('/api/find', { place });
+    const { pin, name, question } = await api('/api/find', { place });
+    await refresh();
     if (place !== shared('location')) return;   // moved on to another photo
-    if (pin) setPin(pin, `Found ${name}. If that’s not right, drag the pin.`);
-    else {
-      if (near) pinMap.setView(near, 14);
-      pinNote = 'Couldn’t find that place. Click the map to place the pin.';
-      drawPin();
-    }
+    if (pin) pinNote = `Found ${name}. If that’s not right, drag the pin.`;
+    else if (question?.near) pinMap.setView(question.near, 14);
+    drawPin();
   } catch (e) { toast(e.message); }
   finally { $('findPin').disabled = false; }
 };
@@ -629,6 +649,7 @@ $('streets').onclick = () => {
 /* ---- editing ---- */
 async function edit(changes, ids = [...selected]) {
   for (const p of state.photos) if (ids.includes(p.id)) Object.assign(p, changes);
+  if (changes.location) state.lastLocation = changes.location;
   if ('picked' in changes) state.storage.adding = going().length * state.storage.each;   // exact sizes follow
   render();
   editing++;   // quick edits in a row: only the last one redraws from the server
@@ -639,10 +660,10 @@ async function edit(changes, ids = [...selected]) {
 }
 
 function commitField(input) {
-  const value = input.value.trim();
+  const value = input.value.trim().replace(/\s+/g, ' ');
   if (!input.ids || value === input.saved) return;
   input.saved = value;
-  edit({ [input.id]: value }, input.ids);
+  return edit({ [input.id]: value }, input.ids);
 }
 
 function combo(key, options) {
@@ -676,7 +697,8 @@ function combo(key, options) {
       input.setAttribute('aria-activedescendant', items[at].id);
     } else if (e.key === 'Enter') {
       if (e.isComposing || e.repeat) return;
-      if (at >= 0 && !list.hidden) choose(items[at].textContent);
+      if (e.shiftKey) { if (!state.lastLocation) return; close(); input.value = state.lastLocation; commitField(input); }
+      else if (at >= 0 && !list.hidden) choose(items[at].textContent);
       else { close(); commitField(input); }
       nextPhoto();
     } else if (e.key === 'Escape') { e.stopPropagation(); close(); }
@@ -684,11 +706,31 @@ function combo(key, options) {
 }
 combo('location', () => state.places);
 
+// find a new place's pin in the background; doubts turn up under "places to check"
+async function lookUp(place) {
+  while (editing) await new Promise(done => setTimeout(done, 50));   // the caption is saved first
+  const photo = state.photos.find(p => p.location === place);
+  if (!photo || photo.pin || state.questions[place]) return;
+  try { await api('/api/look', { place }); } catch (e) { return toast(e.message); }
+  refresh();
+}
+
+function useLast() {
+  const place = state.lastLocation;
+  if (!place) return toast('Type a location on one photo first.');
+  const ids = largeOpen() ? [cursor] : [...selected];
+  if (!ids.length) return;
+  edit({ location: place }, ids);
+  toast(`Location set to ${place}.`);
+}
+$('again').onclick = useLast;
+
 // save what's typed and move on to the photo after the selected ones
 function nextPhoto() {
-  const input = $('location');
+  const input = $('location'), place = input.value.trim().replace(/\s+/g, ' ');
   commitField(input);
   commitField($('date'));
+  if (place) lookUp(place);
   const order = shown().map(p => p.id);
   const last = Math.max(...order.map((id, i) => selected.has(id) ? i : -1));
   if (last + 1 >= order.length) return toast('That’s the last photo.');
@@ -767,6 +809,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); if (!e.repeat) removeSelected(); }
   else if (e.key === 'Escape') largeOpen() ? closeLarge() : $('none').click();
   else if (e.key.toLowerCase() === 'p') { if (!e.repeat) togglePick(largeOpen() ? [cursor] : [...selected]); }
+  else if (e.key.toLowerCase() === 'l') { if (!e.repeat) useLast(); }
   else if (e.target.closest('button, a')) return;   // Space and Enter press the button
   else if (e.key === ' ') { e.preventDefault(); if (!e.repeat) largeOpen() ? closeLarge() : openLarge(); }
   else if (e.key === 'Enter' && selected.size && !largeOpen()) { e.preventDefault(); $('location').focus(); }
@@ -892,6 +935,49 @@ function openDialog(title, body, buttons) {
 const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
 const listOf = lines => { const ul = document.createElement('ul'); ul.append(...lines.map(l => el('li', l))); return ul; };
 
+/* ---- questions about a place ---- */
+// captions with something to answer: a likely slip, several matches, or an odd pin
+const unsurePlaces = photos => [...new Set(photos.map(p => p.location))]
+  .filter(place => state.questions[place] || state.odd[place]);
+
+function questionBox(place, done) {
+  const q = state.questions[place], odd = state.odd[place];
+  if (state.looking.includes(place)) return Object.assign(el('p', 'Looking for this place…'), { className: 'hint' });
+  if (!q && !odd) return null;
+  const box = el('div'), text = el('p'), row = el('div');
+  box.className = 'ask'; row.className = 'answers';
+  const reply = async (answer, choice) => {
+    row.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    try { const { place: now } = await api('/api/answer', { place, answer, choice }); await refresh(); done(now); }
+    catch (e) { toast(e.message); refresh(); }
+  };
+  const button = (label, answer, choice, main) => {
+    const b = el('button', label);
+    b.className = 'btn' + (main ? ' main' : '');
+    b.onclick = () => reply(answer, choice);
+    row.append(b);
+  };
+  const count = place => state.photos.filter(p => p.location === place).length;
+  if (!q) {
+    text.textContent = `${odd} Is it right?`;
+    button('Yes, it’s right', 'right');
+  } else if (q.kind === 'same' || q.kind === 'slip') {
+    text.append('Did you mean ', el('strong', q.suggest), '?',
+      q.kind === 'same' ? ' You already use that one.' : '');
+    button(count(place) > 1 ? `Yes, change ${count(place)} photos` : 'Yes, change it', 'change', 0, true);
+    button('No, keep mine', 'keep');
+  } else if (q.kind === 'which') {
+    text.textContent = 'Which one is it?';
+    q.choices.forEach((c, i) => button(c.name, 'choose', i));
+    button('None of these', 'none');
+  } else if (q.kind === 'home') {
+    text.textContent = 'This looks like a home. You can click the map to put the pin nearby, or use the exact spot.';
+    button('Use the exact spot', 'choose', 0);
+  } else text.textContent = q.error || 'Couldn’t find that place. Click the map to place the pin.';
+  box.append(text, row);
+  return box;
+}
+
 /* ---- missing pins, in the publish box ---- */
 let placeMap, placeDot, placeRow;
 function showPlaceMap(row, near) {
@@ -918,15 +1004,27 @@ function showPlaceMap(row, near) {
   document.querySelectorAll('.place .toggle').forEach(b => { b.textContent = row.box.contains(b) ? 'Hide map' : 'Show map'; });
 }
 
-function placeList(names, leaving) {
+// rows stay listed once answered, so each can be checked before closing the box
+function placeList(names, photos, redraw) {
   placeRow = null;
   const rows = names.map(name => {
-    const box = el('section'), thumbs = el('div'), status = el('p', 'No pin yet'), tools = el('div');
-    const row = { box, pin: undefined };
-    const photos = leaving.filter(p => p.location === name);
+    const box = el('section'), thumbs = el('div'), status = el('p'), tools = el('div'), ask = el('div');
+    const mine = photos.filter(p => p.location === name), q = state.questions[name];
+    const row = { box, pin: mine[0].pin ?? undefined, near: q?.near };
     box.className = 'place'; thumbs.className = 'thumbs'; status.className = 'status'; tools.className = 'pinTools';
     status.setAttribute('aria-live', 'polite');
-    for (const p of photos.slice(0, 5)) {
+    const describe = note => {
+      const placed = row.pin?.lat !== undefined;
+      status.textContent = note || (placed ? 'Has a pin.' : row.pin ? 'Stays off the map.' : 'No pin yet');
+      box.classList.toggle('done', Boolean(row.pin) && !ask.firstChild);
+      find.textContent = placed ? 'Find again' : 'Find on map';
+    };
+    const question = () => {
+      const asked = questionBox(name, now => redraw(name, now));
+      ask.replaceChildren(...asked ? [asked] : []);
+      return asked;
+    };
+    for (const p of mine.slice(0, 5)) {
       const b = el('button'), img = el('img');
       img.src = `/photo/${p.id}/600`; img.alt = p.filename;
       b.setAttribute('aria-label', `Enlarge ${p.filename}`);
@@ -934,12 +1032,11 @@ function placeList(names, leaving) {
       b.append(img);
       thumbs.append(b);
     }
-    if (photos.length > 5) thumbs.append(el('span', `+${photos.length - 5} more`));
+    if (mine.length > 5) thumbs.append(el('span', `+${mine.length - 5} more`));
     row.place = async (at, note) => {
       row.pin = at ? { lat: at.lat, lng: at.lng } : {};
-      status.textContent = note;
-      box.classList.add('done');
-      find.textContent = 'Find again';
+      ask.replaceChildren();
+      describe(note);
       if (placeRow === row && !placeMap.getContainer().hidden) showPlaceMap(row);
       await edit({ pin: row.pin }, state.photos.filter(p => p.location === name).map(p => p.id));
     };
@@ -947,21 +1044,19 @@ function placeList(names, leaving) {
       find.disabled = true;
       status.textContent = 'Looking…';
       try {
-        const { pin, name: found, near } = await api('/api/find', { place: name });
-        row.near = near;
+        const { pin, name: found, question: asked } = await api('/api/find', { place: name });
+        await refresh();
         if (!box.isConnected) return;   // the box was closed, or publishing began
-        if (pin) {
-          if (placeRow === row) placeRow = null;   // so the map moves to the new pin
-          await row.place(pin, `Found ${found}. Check it on the map.`);
-          if (open) showPlaceMap(row);
-        } else {
-          status.textContent = 'Couldn’t find that place. Click the map to place the pin.';
-          if (open) showPlaceMap(row, near);
-        }
+        row.near = asked?.near;
+        if (pin) row.pin = pin;
+        question();
+        describe(pin ? `Found ${found}. Check it on the map.` : asked ? 'No pin yet' : '');
+        if (placeRow === row) placeRow = null;   // so the map moves to the new pin
+        if (open && (pin || asked?.kind === 'missing')) showPlaceMap(row, row.near);
       } catch (e) { status.textContent = e.message; }
       finally { find.disabled = false; }
     };
-    const find = el('button', 'Find on map'), toggle = el('button', 'Show map'), off = el('button', 'Keep it off the map');
+    const find = el('button'), toggle = el('button', 'Show map'), off = el('button', 'Keep it off the map');
     find.className = 'btn'; toggle.className = 'link toggle'; off.className = 'link';
     find.onclick = () => row.find(true);
     toggle.onclick = () => {
@@ -971,35 +1066,87 @@ function placeList(names, leaving) {
       } else showPlaceMap(row, row.near);
     };
     off.onclick = () => row.place(null, 'Stays off the map.');
+    question();
+    describe();
     tools.append(find, toggle, off);
-    box.append(thumbs, el('h3', name), status, tools);
+    box.append(thumbs, el('h3', name), status, ask, tools);
     return row;
   });
   const head = el('div'), list = el('div'), all = el('button', 'Find all');
   head.className = 'placesHead'; list.className = 'places'; all.className = 'btn';
-  all.hidden = rows.length < 2;
+  const left = () => rows.filter(row => row.pin === undefined && !state.questions[row.box.querySelector('h3').textContent]);
+  all.hidden = left().length < 2;
   all.onclick = async () => {
     all.disabled = true;
-    for (const row of rows) if (list.isConnected && row.pin === undefined) await row.find(false);
+    for (const row of left()) if (list.isConnected) await row.find(false);
     all.disabled = false;
   };
-  head.append(el('p', `${plural(rows.length, 'place')} ${rows.length === 1 ? 'has' : 'have'} no pin yet. You can add ${rows.length === 1 ? 'it' : 'them'} now, or publish without. Finding one sends its name to OpenStreetMap search services. For a home, put the pin nearby, not on it.`), all);
+  head.append(el('p', `${plural(rows.length, 'place')} to check. Finding one sends its name to OpenStreetMap search services. For a home, put the pin nearby, not on it.`), all);
   list.append(...rows.map(row => row.box));
   return [head, list];
 }
 
-$('publish').onclick = () => {
+// keep the box where it was while its rows are redrawn after an answer
+function redrawer(names, open) {
+  return (old, now) => {
+    if (!$('dialog').open) return;
+    const top = document.querySelector('.places')?.scrollTop;
+    open([...new Set(names.map(n => n === old ? now : n))]);
+    if (document.querySelector('.places')) document.querySelector('.places').scrollTop = top;
+  };
+}
+
+function openPlaces(names) {
+  names = names.filter(name => state.photos.some(p => p.location === name));
+  openDialog('Places to check', names.length ? placeList(names, state.photos, redrawer(names, openPlaces)) : [el('p', 'Nothing left to check.')],
+    [['Done', closeDialog, true]]);
+}
+
+/* ---- captions already on the site ---- */
+$('captions').onclick = async () => {
+  let fixes;
+  try { ({ fixes } = await api('/api/captions', {})); } catch (e) { return toast(e.message); }
+  if (!fixes.length) return openDialog('Published captions', [el('p', 'No slips or repeats found.')], [['Close', closeDialog, true]]);
+  const list = el('div');
+  list.className = 'places';
+  const rows = fixes.map(f => {
+    const box = el('section'), thumbs = el('div'), label = el('label'), tick = el('input'), to = el('input');
+    box.className = 'place'; thumbs.className = 'thumbs'; label.className = 'choice fix';
+    thumbs.append(...f.photos.map(([project, name]) => Object.assign(el('img'), { src: `/published/${project}/${encodeURIComponent(name)}`, alt: name })));
+    tick.type = 'checkbox'; tick.checked = true;
+    to.type = 'text'; to.value = f.to; to.setAttribute('aria-label', `New caption for ${f.place}`);
+    label.append(tick, f.place);
+    box.append(thumbs, label, to, Object.assign(el('p', `${f.why}. This changes ${plural(f.count, 'photo')}.`), { className: 'status' }));
+    list.append(box);
+    return () => tick.checked && { place: f.place, to: to.value };
+  });
+  openDialog('Published captions', [el('p', 'These look like slips, or one place written two ways. Untick any that are right, or edit the new caption. The ones you tick change on your public site.'), list],
+    [['Cancel', closeDialog], ['Fix on my site', async () => {
+      const chosen = rows.map(row => row()).filter(Boolean);
+      if (!chosen.length) return toast('Tick at least one caption.');
+      $('dialogRow').querySelectorAll('button').forEach(b => { b.disabled = true; });
+      try {
+        const done = await api('/api/fix-captions', { fixes: chosen });
+        openDialog('Captions fixed', [el('p', `${plural(done.captions, 'caption')} changed on ${plural(done.photos, 'photo')}. Your site updates in a few minutes.`)], [['Done', closeDialog, true]]);
+      } catch (e) { openDialog('Captions not fixed', [el('p', e.message)], [['Close', closeDialog, true]]); }
+      refresh();
+    }, true]]);
+};
+
+$('publish').onclick = () => openPublish();
+function openPublish(keep = []) {
   if (state.waiting) return startPublish([]);
   const leaving = going(), rest = state.photos.length - leaving.length;
   const lines = state.projects.map(p => [p, leaving.filter(x => x.project === p.key).length])
     .filter(([, n]) => n).map(([p, n]) => `${plural(n, 'photo')} in ${p.title}`);
-  const unpinned = [...new Set(leaving.filter(p => !p.pin).map(p => p.location))];
+  const unpinned = [...new Set([...keep, ...leaving.filter(p => !p.pin).map(p => p.location), ...unsurePlaces(leaving)])]
+    .filter(place => leaving.some(p => p.location === place));
   openDialog(`Publish ${plural(leaving.length, 'photo')}?`,
     [listOf(lines), el('p', (leaving.length > 1 && !picks().length ? `You haven’t picked any, so all ${leaving.length} will be published. ` : '') + 'They’ll be public on your site.' + (rest ? ` The other ${rest} on the desk won’t be.` : '')),
       ...storageNote().near ? [el('p', storageNote().text)] : [], ...unpinned.length ? [
-      ...placeList(unpinned, leaving)] : []],
+      ...placeList(unpinned, leaving, redrawer(unpinned, openPublish))] : []],
     [['Cancel', closeDialog], ['Publish', () => startPublish([]), true]]);
-};
+}
 
 async function startPublish(accepted) {
   $('dialogRow').querySelectorAll('button').forEach(b => { b.disabled = true; });

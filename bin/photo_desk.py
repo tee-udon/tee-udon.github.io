@@ -10,7 +10,6 @@ the page. Preview builds the real site with the draft merged in. Nothing under
 _data/ or assets/ changes until Publish, which writes the photos, commits just
 those files to main, pushes, and waits for them to appear on the live site.
 """
-import functools
 import hashlib
 import json
 import math
@@ -27,11 +26,13 @@ import unicodedata
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ingest import (ORIENT_ROTATE, SOURCE_EXTS, exif_date, filename_date,
                     read_orientation, yaml_entry)
+from places import (DeskError, caption_parts, clean_pin, locate, odd_pin, plain,
+                    same_place, spelling, street_slip)
 from web_sizes import (REPO, SIZES_PATH, WEB_ROOT, load_sizes, make_proof, make_web_sizes,
                        save_sizes)
 
@@ -55,10 +56,6 @@ TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css",
          ".xsl": "application/xml", ".webp": "image/webp",
          ".jpeg": "image/jpeg", ".jpg": "image/jpeg", ".png": "image/png",
          ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8"}
-
-
-class DeskError(Exception):
-    """A problem to show the user as is."""
 
 
 # ---- reading the repo -------------------------------------------------------
@@ -95,31 +92,30 @@ def projects():
     return [{"key": k, "title": t} for _, k, t in sorted(found)]
 
 
+def caption_of(line):
+    """The caption on a line of a project's YAML, or ""."""
+    match = re.match(r"\s+location:[ \t]*(.+?)[ \t]*$", line)
+    if not match:
+        return ""
+    raw = match[1]
+    if raw.startswith('"'):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = raw.strip('"')
+    return raw.strip()
+
+
 def used_places():
     """Every location on the site, most used first."""
     counts = {}
     for name in os.listdir(DATA_DIR):
         if name.endswith(".yml") and not name.startswith("."):
             text = read_text(os.path.join(DATA_DIR, name))
-            for raw in re.findall(r"^[ \t]+location:[ \t]*(.+?)[ \t]*$", text, re.M):
-                if raw.startswith('"'):
-                    try:
-                        raw = json.loads(raw)
-                    except ValueError:
-                        raw = raw.strip('"')
+            for raw in map(caption_of, text.splitlines()):
                 if raw:
                     counts[raw] = counts.get(raw, 0) + 1
     return sorted(counts, key=lambda p: (-counts[p], p))
-
-
-def caption_parts(place):
-    return [part.strip() for part in place.split(",") if part.strip()]
-
-
-def plain(name):
-    """A name reduced to what matters when comparing: no case, dashes or quotes."""
-    name = unicodedata.normalize("NFKD", name).casefold()
-    return " ".join(re.sub(r"[^\w\s,&/]|_", " ", re.sub(r"['\u2019]|[\u0300-\u036f]", "", name)).split())
 
 
 def read_folders(folders):
@@ -205,230 +201,6 @@ def photos_in(folders):
     return list(found.values())
 
 
-def around(place, pins):
-    """Middle of the pinned places whose captions end like this one, or None."""
-    parts = caption_parts(place)
-    for start in range(1, len(parts)):
-        near = [pin for other, pin in pins.items() if pin and other != place
-                and caption_parts(other)[-len(parts[start:]):] == parts[start:]]
-        if near:
-            return {k: sorted(pin[k] for pin in near)[len(near) // 2]
-                    for k in ("lat", "lng")}
-    return None
-
-
-lookup_lock = threading.Lock()
-
-
-STREET_ENDINGS = {"st": "street", "ave": "avenue", "av": "avenue", "blvd": "boulevard",
-                  "rd": "road", "dr": "drive", "ln": "lane", "ct": "court",
-                  "pl": "place", "ter": "terrace", "hwy": "highway", "sq": "square",
-                  "pkwy": "parkway", "aly": "alley", "wy": "way", "cir": "circle"}
-ENDINGS = set(STREET_ENDINGS) | set(STREET_ENDINGS.values())
-OVERPASS = ("https://overpass-api.de/api/interpreter",
-            "https://overpass.private.coffee/api/interpreter")
-
-
-def street(text):
-    """("grant", "avenue") for "Grant Ave"; the ending is "" if there is none."""
-    words = re.sub(r"[.'\u2019]", "", text.lower()).split()
-    if words:  # "48 Ave" is 48th Avenue
-        words[0] = re.sub(r"^(\d+)(st|nd|rd|th)$", r"\1", words[0])
-    if len(words) > 1 and words[-1] in ENDINGS:
-        return " ".join(words[:-1]), STREET_ENDINGS.get(words[-1], words[-1])
-    return " ".join(words), ""
-
-
-def corner(text):
-    """The two streets in "Market St and Grove St", or None if it isn't a corner."""
-    halves = re.split(r"\s+(?:and|at)\s+|\s*[&/@]\s*", text.strip(), flags=re.I)
-    if len(halves) != 2 or not all(halves):
-        return None
-    pair = [street(h) for h in halves]
-    return pair if pair[0][1] or pair[1][1] else None
-
-
-def metres(a, b):
-    return math.hypot((a[0] - b[0]) * 111_320,
-                      (a[1] - b[1]) * 111_320 * math.cos(math.radians(a[0])))
-
-
-SF_STREETS = os.path.join(REPO, "bin", "sf_streets.json")
-AREA_NAMES = {"soma": "south of market", "fidi": "financial district",
-              "the haight": "haight ashbury", "the sunset": "sunset",
-              "the richmond": "richmond"}
-
-
-@functools.cache
-def sf_streets():
-    """The city's own street map: exact, instant, and no request to anyone."""
-    with open(SF_STREETS, encoding="utf-8") as fh:
-        return json.load(fh)
-
-
-def in_sf(spot):
-    return bool(spot) and 37.70 < spot["lat"] < 37.84 and -122.52 < spot["lng"] < -122.35
-
-
-def sf_area(text):
-    """The numbers of the city's areas that a neighborhood name refers to."""
-    name = " ".join(text.split(",")[0].lower().replace("-", " ").split())
-    name = AREA_NAMES.get(name, name)
-    name = re.sub(r"^the | (district|neighborhood)$", "", name)
-    if not name:
-        return set()
-    areas = sf_streets()["areas"]
-    exact = {i for i, area in enumerate(areas) if area == name}
-    return exact or {i for i, area in enumerate(areas)
-                     if re.search(rf"\b{re.escape(name)}\b", area)}
-
-
-def middle_of(points):
-    return {"lat": sum(p[0] for p in points) / len(points),
-            "lng": sum(p[1] for p in points) / len(points)}
-
-
-def sf_points(name, areas=None):
-    """{full street name: its corners} for streets called `name` in the city."""
-    data, points = sf_streets(), {}
-    numbers = {i: full for i, full in enumerate(data["streets"])
-               if street(full)[0] == name}
-    for lat, lng, streets, inside in data["nodes"]:
-        if areas is None or areas & set(inside):
-            for i in numbers.keys() & set(streets):
-                points.setdefault(numbers[i], []).append((lat, lng))
-    return points
-
-
-def sf_street(text, areas):
-    """(pin, name) for the middle of a street's stretch in a neighborhood."""
-    name, ending = street(text)
-    points = sf_points(name, areas)
-    points = {k: v for k, v in points.items() if street(k)[1] == ending} or points
-    if not points:
-        return None, ""
-    full, corners = max(points.items(), key=lambda x: len(x[1]))
-    middle = middle_of(corners)
-    lat, lng = min(corners, key=lambda p: metres(p, (middle["lat"], middle["lng"])))
-    return clean_pin({"lat": lat, "lng": lng}), f"the middle of {full} in that area"
-
-
-def find_corner(pair, near):
-    """(pin, name) where two streets meet, closest to `near`, or (None, "")."""
-    if in_sf(near):
-        return crossing(pair, [sf_points(name) for name, _ in pair], near)
-    box = f"{near['lat'] - .05},{near['lng'] - .06},{near['lat'] + .05},{near['lng'] + .06}"
-    wanted = "".join(
-        'way["highway"]["name"~"^%s( |$)",i](%s);' % (
-            re.sub(r"^(\d+)", r"\1(st|nd|rd|th)?", re.sub(r"[^\w '-]", ".", name)),
-            box) for name, _ in pair)
-    query = f"[out:json][timeout:12];({wanted});out tags geom;"
-    for server in OVERPASS:
-        request = urllib.request.Request(server, urlencode({"data": query}).encode(),
-                                         {"User-Agent": "photo-desk/1.0"})
-        try:
-            with urllib.request.urlopen(request, timeout=15) as response:
-                found = json.load(response)
-            if not found.get("remark"):  # set when the server gave up part way
-                break
-        except (OSError, ValueError):
-            pass
-    else:
-        raise DeskError("Couldn't look up that corner just now. Try again in a "
-                        "minute, or click the map to place the pin.")
-    streets = []
-    for name, _ in pair:
-        points = {}  # the street's full name -> its points
-        for way in found["elements"]:
-            full = way["tags"]["name"]
-            if street(full)[0] == name:
-                points.setdefault(full, []).extend(
-                    (p["lat"], p["lon"]) for p in way["geometry"])
-        streets.append(points)
-    return crossing(pair, streets, near)
-
-
-def crossing(pair, streets, near):
-    """The meeting point closest to `near`, given {name: points} for each street."""
-    streets = [({k: v for k, v in points.items() if ending and street(k)[1] == ending},
-                points) for (_, ending), points in zip(pair, streets)]
-    centre = (near["lat"], near["lng"])
-    # the endings as typed first, then any ending: "Jackson Ave" for Jackson Street
-    for a, b in ((0, 0), (0, 1), (1, 0), (1, 1)):
-        best = None
-        for one, ones in streets[0][a].items():
-            for two, twos in streets[1][b].items():
-                if one == two:
-                    continue
-                shared = set(ones) & set(twos)
-                if not shared:  # they meet across a wide road or a plaza
-                    gap, p, q = min((metres(p, q), p, q) for p in ones for q in twos)
-                    shared = {((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)} if gap < 45 else ()
-                if shared:
-                    closest = min(shared, key=lambda p: metres(p, centre))
-                    # a divided road crosses more than once: use the middle
-                    group = [p for p in shared if metres(p, closest) < 60]
-                    spot = tuple(sum(axis) / len(group) for axis in zip(*group))
-                    away = metres(spot, centre)
-                    if not best or away < best[0]:
-                        best = (away, spot, f"{one} and {two}")
-        if best:
-            return clean_pin({"lat": best[1][0], "lng": best[1][1]}), best[2]
-    return None, ""
-
-
-def lookup(query, near=None, kinds=None):
-    """(pin, name) of the best OpenStreetMap match, or (None, "").
-
-    A street comes back in many pieces; this uses the piece nearest
-    `near`, or nearest their middle.
-    """
-    params = {"q": query, "format": "jsonv2", "limit": 20}
-    if near:
-        west, east = near["lng"] - .06, near["lng"] + .06
-        params.update(viewbox=f"{west},{near['lat'] + .05},{east},{near['lat'] - .05}",
-                      bounded=1)
-    request = urllib.request.Request(
-        "https://nominatim.openstreetmap.org/search?" + urlencode(params),
-        headers={"User-Agent": "photo-desk/1.0"})
-    with lookup_lock:
-        try:
-            with urllib.request.urlopen(request, timeout=15) as response:
-                found = json.load(response)
-        except (OSError, ValueError):
-            raise DeskError("Couldn't reach OpenStreetMap to look this up. "
-                            "You can still click the map to place the pin.")
-        finally:
-            time.sleep(1)
-    if kinds:
-        found = [f for f in found if f.get("category") in kinds]
-    if not found:
-        return None, ""
-    best = found[0]
-    if best.get("category") == "highway" and street(query.split(",")[0])[1]:
-        pieces = [f for f in found if f.get("category") == "highway"
-                  and f.get("name") == best.get("name")]
-        spots = [(float(f["lat"]), float(f["lon"])) for f in pieces]
-        middle = ((near["lat"], near["lng"]) if near else
-                  tuple(sorted(axis)[len(axis) // 2] for axis in zip(*spots)))
-        best = min(zip(spots, pieces), key=lambda x: metres(x[0], middle))[1]
-    return (clean_pin({"lat": best["lat"], "lng": best["lon"]}),
-            ", ".join(best["display_name"].split(", ")[:3]))
-
-
-def clean_pin(pin):
-    """{lat, lng} rounded to about a metre, or {} for a place kept off the map."""
-    if not pin:
-        return {}
-    try:
-        lat, lng = float(pin["lat"]), float(pin["lng"])
-    except (KeyError, TypeError, ValueError):
-        raise DeskError("That map position isn't valid.")
-    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
-        raise DeskError("That map position isn't valid.")
-    return {"lat": round(lat, 5), "lng": round(lng, 5)}
-
-
 def safe_name(name):
     """A filename that is safe in a URL path and as a plain YAML value."""
     stem, ext = os.path.splitext(os.path.basename(name.replace("\\", "/")))
@@ -496,6 +268,8 @@ class Desk:
         self.preview_lock = threading.Lock()
         self.preview_names = {}
         self.storage = site_storage()
+        self.looker = ThreadPoolExecutor(1)  # finds pins, one at a time
+        self.looking = set()
         self.skipped = 0  # copies of photos already here, found while preparing
         self.draft = {"photos": [], "places": {}, "committed": None,
                       "last_project": None}
@@ -528,44 +302,223 @@ class Desk:
                 {**load_places(), **self.draft["places"]}.items()
                 if isinstance(pin, dict)}
 
-    def find_pin(self, place):
-        """Look a caption up; {pin} when found, else {near} to start from."""
-        place = " ".join(str(place).split())
-        if not place:
-            raise DeskError("Type a location first.")
+    def study(self, place):
+        """What to do about a caption: {pin, name} or {question} to ask."""
         with self.lock:
-            near = around(place, self.pins())
-            pins = [p for p in self.pins().values() if p]
-        first = caption_parts(place)[0]
-        area = place.partition(",")[2].strip()
-        areas = sf_area(area) if area else set()
-        if areas:  # a San Francisco neighborhood
-            near = middle_of([n for n in sf_streets()["nodes"] if areas & set(n[3])])
-        pair = corner(first)
-        if pair:
-            if not near and area and "," not in area:
-                # many cities have a Union Square: try the one in San Francisco
-                near = lookup(f"{area}, San Francisco",
-                              kinds=("place", "boundary", "leisure"))[0]
-                near = near if in_sf(near) else None
-            if not near and area:
-                near = lookup(area)[0]
-            if not near:  # no area given: assume San Francisco if photos are there
-                pins = [p for p in pins if in_sf(p)] or pins
-            if not near and pins:
-                near = {k: sorted(p[k] for p in pins)[len(pins) // 2]
-                        for k in ("lat", "lng")}
-            # never fall back to a name search: it answers corners with a nearby shop
-            pin, name = find_corner(pair, near) if near else (None, "")
-            return {"pin": pin, "name": name, "near": near}
-        if areas and street(first)[1]:
-            pin, name = sf_street(first, areas)
-            if pin:
-                return {"pin": pin, "name": name, "near": near}
-        pin, name = lookup(first, near) if near else (None, "")
-        if not pin:
-            pin, name = lookup(place)
-        return {"pin": pin, "name": name, "near": near}
+            pins = self.pins()
+            settled = place in self.draft.setdefault("settled", [])
+            others = used_places()
+            others += [p["location"] for p in self.draft["photos"]
+                       if p["location"] and p["location"] not in others]
+        if not settled:
+            same = same_place(place, others)
+            if same:
+                return {"question": {"kind": "same", "suggest": same}}
+            fixed = spelling(place, others)
+            fixed, pin = street_slip(fixed)
+            if fixed != place:
+                return {"question": {"kind": "slip", "suggest": fixed, "pin": pin}}
+        found = locate(place, pins)
+        matches = found["matches"]
+        if not matches:
+            return {"question": {"kind": "missing", "near": found["near"]}}
+        if len(matches) > 1:
+            return {"question": {"kind": "which", "choices": matches}}
+        if matches[0]["home"]:
+            return {"question": {"kind": "home", "choices": matches}}
+        return matches[0]
+
+    def find_pin(self, place, again=False):
+        """Place a caption's pin, or leave a question about it on the desk."""
+        place = " ".join(str(place).split())
+        if not caption_parts(place):
+            raise DeskError("Type a location first.")
+        result = self.study(place)
+        with self.lock:
+            if place not in {p["location"] for p in self.draft["photos"]}:
+                return {}  # the caption was changed meanwhile
+            if place in self.pins() and not again:
+                return {}  # placed by hand meanwhile
+            questions = self.draft.setdefault("questions", {})
+            questions.pop(place, None)
+            if "question" in result:
+                questions[place] = result["question"]
+            else:
+                self.draft["places"][place] = result["pin"]
+            self.save()
+        return result
+
+    def look(self, place):
+        """Find a new caption's pin in the background."""
+        place = " ".join(str(place).split())
+        with self.lock:
+            if (not caption_parts(place) or place in self.pins() or place in self.looking
+                    or place in self.draft.get("questions", {})):
+                return
+            self.looking.add(place)
+
+        def work():
+            try:
+                self.find_pin(place)
+            except DeskError as e:
+                with self.lock:
+                    self.draft.setdefault("questions", {})[place] = {
+                        "kind": "missing", "error": str(e)}
+                    self.save()
+            except Exception:
+                traceback.print_exc()
+            finally:
+                with self.lock:
+                    self.looking.discard(place)
+        self.looker.submit(work)
+
+    def answer(self, place, answer, choice=0):
+        """Act on the user's reply to a question about a caption."""
+        with self.lock:
+            self.check_editable()
+            question = self.draft.get("questions", {}).get(place)
+            if answer == "right":  # the pin is where it should be
+                pin = self.pins().get(place) or {}
+                self.settle(f"{place}|{pin.get('lat')}|{pin.get('lng')}")
+                self.save()
+                return {"place": place}
+            if not question:
+                raise DeskError("That was already answered.")
+            del self.draft["questions"][place]
+            if answer == "change":
+                new = question["suggest"]
+                for p in self.draft["photos"]:
+                    if p["location"] == place:
+                        p["location"] = new
+                self.draft["places"].pop(place, None)
+                if question.get("pin") and new not in self.pins():
+                    self.draft["places"][new] = question["pin"]
+                if self.draft.get("last_location") == place:
+                    self.draft["last_location"] = new
+                self.settle(new)
+                place = new
+            elif answer == "keep":
+                self.settle(place)
+            elif answer == "choose":
+                self.draft["places"][place] = question["choices"][choice]["pin"]
+            elif answer == "none":
+                self.draft["questions"][place] = {"kind": "missing"}
+            self.save()
+        if answer in ("change", "keep"):
+            self.look(place)
+        return {"place": place}
+
+    def settle(self, what):
+        settled = self.draft.setdefault("settled", [])
+        if what not in settled:
+            settled.append(what)
+
+    def doubts(self, pins):
+        """(questions, odd pins) for the captions now on the desk."""
+        used = {p["location"] for p in self.draft["photos"] if p["location"]}
+        settled = self.draft.get("settled", [])
+        asked = {place: q for place, q in self.draft.get("questions", {}).items()
+                 if place in used and (q["kind"] in ("same", "slip") or place not in pins)}
+        odd = {}
+        for place in used:
+            pin = pins.get(place)
+            if pin and f"{place}|{pin['lat']}|{pin['lng']}" not in settled:
+                why = odd_pin(place, pin, pins)
+                if why:
+                    odd[place] = why
+        return asked, odd
+
+    # -- captions already on the site
+
+    def check_captions(self):
+        """Published captions that look like slips or repeats, with a fix each."""
+        counts, shots = {}, {}
+        for project in projects():
+            path = os.path.join(DATA_DIR, project["key"] + ".yml")
+            name = None
+            for line in read_text(path).splitlines():
+                if m := re.match(r"\s*-?\s*filename:\s*(.+?)\s*$", line):
+                    name = m[1].strip("\"'")
+                elif place := caption_of(line):
+                    counts[place] = counts.get(place, 0) + 1
+                    shots.setdefault(place, []).append([project["key"], name])
+        order = sorted(counts, key=lambda p: (-counts[p], p))
+        found = []
+        for i, place in enumerate(order):
+            fixed = street_slip(spelling(place, order))[0]
+            why = "Looks like a slip"
+            same = same_place(fixed, order[:i])
+            if same:
+                fixed, why = same, ("The new wording is already on "
+                                    f"{counts[same]} photo{'s' if counts[same] > 1 else ''}")
+            if fixed != place:
+                found.append({"place": place, "to": fixed, "why": why,
+                              "count": counts[place], "photos": shots[place][:5]})
+        return found
+
+    def fix_captions(self, fixes):
+        """Change published captions, then commit and upload just that."""
+        changes = {}
+        for fix in fixes:
+            to = " ".join(str(fix["to"]).split())
+            if not caption_parts(to):
+                raise DeskError("A caption can't be empty.")
+            if to != fix["place"]:
+                changes[fix["place"]] = to
+        if not changes:
+            raise DeskError("There's nothing to change.")
+        with self.lock:
+            self.check_editable()
+            if self.draft["committed"]:
+                raise DeskError("Finish uploading your photos first.")
+            self.publishing = {"phase": "working", "step": "check"}
+        try:
+            if self.sync_main():
+                raise DeskError("There are earlier changes on this Mac that aren't "
+                                "on GitHub yet. Publish or push those first.")
+            data = [PLACES_PATH] + [os.path.join(DATA_DIR, p["key"] + ".yml")
+                                    for p in projects()]
+            if git("status", "--porcelain", "--", *data).strip():
+                raise DeskError("Some caption files have unsaved edits. "
+                                "Commit those first.")
+            before = {path: read_text(path) for path in data}
+            count = 0
+            try:
+                places = load_places()
+                for old, new in changes.items():
+                    pin = places.pop(old, None)
+                    if new not in places:
+                        pin = street_slip(new)[1] or pin
+                        if pin is not None:
+                            places[new] = pin
+                for path in data[1:]:
+                    lines = before[path].splitlines(keepends=True)
+                    for i, line in enumerate(lines):
+                        old = caption_of(line)
+                        if old in changes:
+                            head = line[:line.index("location:")]
+                            lines[i] = (f"{head}location: "
+                                        f"{json.dumps(changes[old], ensure_ascii=False)}\n")
+                            count += 1
+                    with open(path, "w", encoding="utf-8") as fh:
+                        fh.write("".join(lines))
+                write_json(PLACES_PATH, places)
+                git("commit", "-q", "-F", "-", "--only", "--", *data,
+                    stdin=f"Fix {len(changes)} photo "
+                          f"caption{'s' if len(changes) > 1 else ''}\n")
+            except Exception:
+                for path, text in before.items():
+                    with open(path, "w", encoding="utf-8") as fh:
+                        fh.write(text)
+                raise
+            try:
+                git("push", "-q", "origin", "main", timeout=300)
+            except DeskError as e:
+                raise DeskError("The captions are fixed on this Mac but couldn't be "
+                                f"uploaded. They'll go live with your next publish. {e}")
+            return {"captions": len(changes), "photos": count}
+        finally:
+            self.publishing = {"phase": "idle"}
 
     def add(self, name, project, tmp, digest, folders=()):
         ext = os.path.splitext(name)[1].lower()
@@ -733,6 +686,8 @@ class Desk:
         sizes = load_sizes()
         with self.lock:
             dup, pins = self.duplicates(sizes), self.pins()
+            asked, odd = self.doubts(pins)
+            looking = sorted(self.looking)
             photos = [{**{k: p.get(k) for k in (
                 "id", "filename", "project", "location", "date", "featured",
                 "status", "picked")},
@@ -751,7 +706,9 @@ class Desk:
         return {"photos": photos, "projects": listed, "places": places,
                 "publishing": publishing,
                 "waiting": waiting, "skipped": self.skipped,
-                "storage": storage,
+                "storage": storage, "questions": asked, "odd": odd,
+                "looking": looking,
+                "lastLocation": self.draft.get("last_location", ""),
                 "lastProject": last if last in [p["key"] for p in listed]
                 else listed[0]["key"]}
 
@@ -773,6 +730,8 @@ class Desk:
                     raise DeskError("That date isn't valid.")
             if "location" in changes:
                 changes["location"] = " ".join(str(changes["location"]).split())
+                if changes["location"]:
+                    self.draft["last_location"] = changes["location"]
             if "pin" in changes:
                 changes["pin"] = clean_pin(changes["pin"])
             for p in photos:
@@ -911,18 +870,9 @@ class Desk:
 
     # ---- publish ------------------------------------------------------------
 
-    def preflight(self):
-        """Check that publishing can go ahead; return things to confirm."""
-        with self.lock:
-            photos = self.going()
-            committed = self.draft["committed"]
-            if not committed:
-                if not photos:
-                    raise DeskError("Add some photos first.")
-                dup = self.duplicates(load_sizes())
-                if any(p["status"] != "ready" or not p["location"]
-                       or not p["date"] or p["id"] in dup for p in photos):
-                    raise DeskError("Some photos still need attention.")
+    @staticmethod
+    def sync_main():
+        """Make sure main is up to date with GitHub; return commits not uploaded."""
         branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
         if branch != "main":
             raise DeskError(f"The site folder is on the “{branch}” branch. "
@@ -938,6 +888,21 @@ class Desk:
                             "They need to be merged before you can publish.")
         if behind:
             git("merge", "-q", "--ff-only", "origin/main")
+        return ahead
+
+    def preflight(self):
+        """Check that publishing can go ahead; return things to confirm."""
+        with self.lock:
+            photos = self.going()
+            committed = self.draft["committed"]
+            if not committed:
+                if not photos:
+                    raise DeskError("Add some photos first.")
+                dup = self.duplicates(load_sizes())
+                if any(p["status"] != "ready" or not p["location"]
+                       or not p["date"] or p["id"] in dup for p in photos):
+                    raise DeskError("Some photos still need attention.")
+        ahead = self.sync_main()
         notes = []
         others = ahead - (1 if committed else 0)
         if others > 0:
@@ -1054,6 +1019,10 @@ class Desk:
             kept = {p["location"] for p in self.draft["photos"]}
             self.draft["places"] = {place: pin for place, pin in
                                     self.draft["places"].items() if place in kept}
+            self.draft["questions"] = {place: q for place, q in self.draft.get(
+                "questions", {}).items() if place in kept}
+            self.draft["settled"] = [s for s in self.draft.get("settled", [])
+                                     if s.split("|")[0] in kept]
             self.save()
 
     @staticmethod
@@ -1144,6 +1113,11 @@ class DeskHandler(Handler):
         m = re.fullmatch(r"/photo/([0-9a-f]{16})/(600|1600)", path)
         if m:
             return self.reply_file(os.path.join(DRAFT_WEB, m[1], m[2], "photo.webp"))
+        m = re.fullmatch(r"/published/([\w-]+)/([^/]+)", path)
+        if m:
+            found = inside(WEB_ROOT, f"{m[1]}/600/{unquote(m[2])}.webp")
+            return self.reply_file(found) if found else self.reply(
+                404, b"Not found", "text/plain")
         if path in ("/leaflet/leaflet.js", "/leaflet/leaflet.css"):
             return self.reply_file(os.path.join(LEAFLET, os.path.basename(path)))
         if path == "/api/state" and self.authorized():
@@ -1179,7 +1153,17 @@ class DeskHandler(Handler):
             elif url.path == "/api/add-folders":
                 self.json(desk.add_folders(body["project"]))
             elif url.path == "/api/find":
-                self.json(desk.find_pin(body["place"]))
+                self.json(desk.find_pin(body["place"], again=True))
+            elif url.path == "/api/look":
+                desk.look(body["place"])
+                self.json({"ok": True})
+            elif url.path == "/api/answer":
+                self.json(desk.answer(body["place"], body["answer"],
+                                      int(body.get("choice", 0))))
+            elif url.path == "/api/captions":
+                self.json({"fixes": desk.check_captions()})
+            elif url.path == "/api/fix-captions":
+                self.json(desk.fix_captions(body["fixes"]))
             elif url.path == "/api/remove":
                 desk.remove(body["ids"])
                 self.json({"ok": True})
