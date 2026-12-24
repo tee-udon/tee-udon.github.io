@@ -1136,3 +1136,9 @@
 - filename: IMG_9854.jpg
   location: "Fort Mason Park, Marina District"
   date: 2026-09-05
+
+- filename: 20260920-IMG_1511.jpg
+  location: "Haight St, Haight-Ashbury"
+  date: 2026-09-20
+  featured: true
+
