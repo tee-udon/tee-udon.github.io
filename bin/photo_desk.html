@@ -140,6 +140,9 @@
   #pinMap { height: 210px; border: 1px solid var(--line); border-radius: 7px; background: var(--well); isolation: isolate; cursor: crosshair; }
   #pinMap .leaflet-control-attribution { font-size: 10px; }
   .pin { border: 3px solid #fff; border-radius: 50%; background: #b3321c; box-shadow: 0 1px 6px rgb(0 0 0 / .6); cursor: grab; }
+  .next { position: sticky; bottom: -20px; z-index: 1; display: flex; align-items: center; gap: 12px; margin: 18px -20px -20px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--paper); }
+  .next .hint { margin: 0; }
+  .next .btn { flex: none; }
   .pinTools { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 10px; }
   .alert { margin: 0 0 18px; padding: 12px; border: 1px solid var(--mark); border-radius: 7px; }
   .alert p { margin: 0 0 8px; }
@@ -238,6 +241,7 @@
         <label class="choice"><input type="checkbox" id="featured"> Feature in Selected Moments</label>
       </div>
       <button class="btn" id="remove">Remove from desk</button>
+      <div class="next"><button class="btn" id="next">Next photo</button><span class="hint">or press Enter in the location box</span></div>
     </div>
   </aside>
 </main>
@@ -532,6 +536,8 @@ function drawSide() {
     input.ids = ids;
   }
   drawPin();
+  const order = shown();
+  $('next').disabled = selected.has(order[order.length - 1].id);
   const featured = list.filter(p => p.featured).length;
   $('featured').checked = featured === list.length;
   $('featured').indeterminate = featured > 0 && featured < list.length;
@@ -570,8 +576,8 @@ function drawPin() {
   const placed = pin?.lat !== undefined;
   $('pinHint').textContent = pinNote || (placed ? 'Drag the pin or click the map to move it. Every photo at this place uses it.'
     : pin ? 'This place stays off the map.'
-    : 'New place. Finding it sends the location text to OpenStreetMap. You can also click the map to place the pin. For a home, put it nearby, not on it.');
-  $('findPin').hidden = placed;
+    : 'New place. Finding it sends the location text to OpenStreetMap search services. You can also click the map to place the pin. For a home, put it nearby, not on it.');
+  $('findPin').textContent = placed ? 'Find again' : 'Find on map';
   $('noPin').hidden = Boolean(pin) && !placed;
 }
 
@@ -585,12 +591,12 @@ $('findPin').onclick = async () => {
   const place = shared('location');
   $('findPin').disabled = true;
   try {
-    const { pin, near } = await api('/api/find', { place });
+    const { pin, name, near } = await api('/api/find', { place });
     if (place !== shared('location')) return;   // moved on to another photo
-    if (pin) setPin(pin, 'Check that this is the right spot. Drag the pin if it isn’t.');
+    if (pin) setPin(pin, `Found ${name}. If that’s not right, drag the pin.`);
     else {
       if (near) pinMap.setView(near, 14);
-      pinNote = 'Couldn’t find that name. Click the map to place the pin.';
+      pinNote = 'Couldn’t find that place. Click the map to place the pin.';
       drawPin();
     }
   } catch (e) { toast(e.message); }
@@ -653,12 +659,32 @@ function combo(key, options) {
       items[at].scrollIntoView({ block: 'nearest' });
       input.setAttribute('aria-activedescendant', items[at].id);
     } else if (e.key === 'Enter') {
+      if (e.isComposing || e.repeat) return;
       if (at >= 0 && !list.hidden) choose(items[at].textContent);
       else { close(); commitField(input); }
+      nextPhoto();
     } else if (e.key === 'Escape') { e.stopPropagation(); close(); }
   };
 }
 combo('location', () => state.places);
+
+// save what's typed and move on to the photo after the selected ones
+function nextPhoto() {
+  const input = $('location');
+  commitField(input);
+  commitField($('date'));
+  const order = shown().map(p => p.id);
+  const last = Math.max(...order.map((id, i) => selected.has(id) ? i : -1));
+  if (last + 1 >= order.length) return toast('That’s the last photo.');
+  input.blur();
+  pick(order[last + 1], {});
+  cards.get(order[last + 1]).scrollIntoView({ block: 'nearest' });
+  input.focus({ preventScroll: true });
+  input.select();
+  $('locationList').hidden = true;   // opens again on typing
+  input.setAttribute('aria-expanded', 'false');
+}
+$('next').onclick = nextPhoto;
 $('date').onchange = $('date').onblur = () => commitField($('date'));
 $('featured').onchange = e => edit({ featured: e.target.checked });
 $('keep').onclick = () => edit({ keepBoth: true }, chosen().filter(p => p.duplicate).map(p => p.id));

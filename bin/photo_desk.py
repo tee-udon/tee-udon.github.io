@@ -10,8 +10,10 @@ the page. Preview builds the real site with the draft merged in. Nothing under
 _data/ or assets/ changes until Publish, which writes the photos, commits just
 those files to main, pushes, and waits for them to appear on the live site.
 """
+import functools
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -218,9 +220,170 @@ def around(place, pins):
 lookup_lock = threading.Lock()
 
 
+STREET_ENDINGS = {"st": "street", "ave": "avenue", "av": "avenue", "blvd": "boulevard",
+                  "rd": "road", "dr": "drive", "ln": "lane", "ct": "court",
+                  "pl": "place", "ter": "terrace", "hwy": "highway", "sq": "square",
+                  "pkwy": "parkway", "aly": "alley", "wy": "way", "cir": "circle"}
+ENDINGS = set(STREET_ENDINGS) | set(STREET_ENDINGS.values())
+OVERPASS = ("https://overpass-api.de/api/interpreter",
+            "https://overpass.private.coffee/api/interpreter")
+
+
+def street(text):
+    """("grant", "avenue") for "Grant Ave"; the ending is "" if there is none."""
+    words = re.sub(r"[.'\u2019]", "", text.lower()).split()
+    if words:  # "48 Ave" is 48th Avenue
+        words[0] = re.sub(r"^(\d+)(st|nd|rd|th)$", r"\1", words[0])
+    if len(words) > 1 and words[-1] in ENDINGS:
+        return " ".join(words[:-1]), STREET_ENDINGS.get(words[-1], words[-1])
+    return " ".join(words), ""
+
+
+def corner(text):
+    """The two streets in "Market St and Grove St", or None if it isn't a corner."""
+    halves = re.split(r"\s+(?:and|at)\s+|\s*[&/@]\s*", text.strip(), flags=re.I)
+    if len(halves) != 2 or not all(halves):
+        return None
+    pair = [street(h) for h in halves]
+    return pair if pair[0][1] or pair[1][1] else None
+
+
+def metres(a, b):
+    return math.hypot((a[0] - b[0]) * 111_320,
+                      (a[1] - b[1]) * 111_320 * math.cos(math.radians(a[0])))
+
+
+SF_STREETS = os.path.join(REPO, "bin", "sf_streets.json")
+AREA_NAMES = {"soma": "south of market", "fidi": "financial district",
+              "the haight": "haight ashbury", "the sunset": "sunset",
+              "the richmond": "richmond"}
+
+
+@functools.cache
+def sf_streets():
+    """The city's own street map: exact, instant, and no request to anyone."""
+    with open(SF_STREETS, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def in_sf(spot):
+    return bool(spot) and 37.70 < spot["lat"] < 37.84 and -122.52 < spot["lng"] < -122.35
+
+
+def sf_area(text):
+    """The numbers of the city's areas that a neighborhood name refers to."""
+    name = " ".join(text.split(",")[0].lower().replace("-", " ").split())
+    name = AREA_NAMES.get(name, name)
+    name = re.sub(r"^the | (district|neighborhood)$", "", name)
+    if not name:
+        return set()
+    areas = sf_streets()["areas"]
+    exact = {i for i, area in enumerate(areas) if area == name}
+    return exact or {i for i, area in enumerate(areas)
+                     if re.search(rf"\b{re.escape(name)}\b", area)}
+
+
+def middle_of(points):
+    return {"lat": sum(p[0] for p in points) / len(points),
+            "lng": sum(p[1] for p in points) / len(points)}
+
+
+def sf_points(name, areas=None):
+    """{full street name: its corners} for streets called `name` in the city."""
+    data, points = sf_streets(), {}
+    numbers = {i: full for i, full in enumerate(data["streets"])
+               if street(full)[0] == name}
+    for lat, lng, streets, inside in data["nodes"]:
+        if areas is None or areas & set(inside):
+            for i in numbers.keys() & set(streets):
+                points.setdefault(numbers[i], []).append((lat, lng))
+    return points
+
+
+def sf_street(text, areas):
+    """(pin, name) for the middle of a street's stretch in a neighborhood."""
+    name, ending = street(text)
+    points = sf_points(name, areas)
+    points = {k: v for k, v in points.items() if street(k)[1] == ending} or points
+    if not points:
+        return None, ""
+    full, corners = max(points.items(), key=lambda x: len(x[1]))
+    middle = middle_of(corners)
+    lat, lng = min(corners, key=lambda p: metres(p, (middle["lat"], middle["lng"])))
+    return clean_pin({"lat": lat, "lng": lng}), f"the middle of {full} in that area"
+
+
+def find_corner(pair, near):
+    """(pin, name) where two streets meet, closest to `near`, or (None, "")."""
+    if in_sf(near):
+        return crossing(pair, [sf_points(name) for name, _ in pair], near)
+    box = f"{near['lat'] - .05},{near['lng'] - .06},{near['lat'] + .05},{near['lng'] + .06}"
+    wanted = "".join(
+        'way["highway"]["name"~"^%s( |$)",i](%s);' % (
+            re.sub(r"^(\d+)", r"\1(st|nd|rd|th)?", re.sub(r"[^\w '-]", ".", name)),
+            box) for name, _ in pair)
+    query = f"[out:json][timeout:12];({wanted});out tags geom;"
+    for server in OVERPASS:
+        request = urllib.request.Request(server, urlencode({"data": query}).encode(),
+                                         {"User-Agent": "photo-desk/1.0"})
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                found = json.load(response)
+            if not found.get("remark"):  # set when the server gave up part way
+                break
+        except (OSError, ValueError):
+            pass
+    else:
+        raise DeskError("Couldn't look up that corner just now. Try again in a "
+                        "minute, or click the map to place the pin.")
+    streets = []
+    for name, _ in pair:
+        points = {}  # the street's full name -> its points
+        for way in found["elements"]:
+            full = way["tags"]["name"]
+            if street(full)[0] == name:
+                points.setdefault(full, []).extend(
+                    (p["lat"], p["lon"]) for p in way["geometry"])
+        streets.append(points)
+    return crossing(pair, streets, near)
+
+
+def crossing(pair, streets, near):
+    """The meeting point closest to `near`, given {name: points} for each street."""
+    streets = [({k: v for k, v in points.items() if ending and street(k)[1] == ending},
+                points) for (_, ending), points in zip(pair, streets)]
+    centre = (near["lat"], near["lng"])
+    # the endings as typed first, then any ending: "Jackson Ave" for Jackson Street
+    for a, b in ((0, 0), (0, 1), (1, 0), (1, 1)):
+        best = None
+        for one, ones in streets[0][a].items():
+            for two, twos in streets[1][b].items():
+                if one == two:
+                    continue
+                shared = set(ones) & set(twos)
+                if not shared:  # they meet across a wide road or a plaza
+                    gap, p, q = min((metres(p, q), p, q) for p in ones for q in twos)
+                    shared = {((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)} if gap < 45 else ()
+                if shared:
+                    closest = min(shared, key=lambda p: metres(p, centre))
+                    # a divided road crosses more than once: use the middle
+                    group = [p for p in shared if metres(p, closest) < 60]
+                    spot = tuple(sum(axis) / len(group) for axis in zip(*group))
+                    away = metres(spot, centre)
+                    if not best or away < best[0]:
+                        best = (away, spot, f"{one} and {two}")
+        if best:
+            return clean_pin({"lat": best[1][0], "lng": best[1][1]}), best[2]
+    return None, ""
+
+
 def lookup(query, near=None):
-    """First OpenStreetMap match as a pin, or None. One request a second."""
-    params = {"q": query, "format": "jsonv2", "limit": 1}
+    """(pin, name) of the best OpenStreetMap match, or (None, "").
+
+    A street comes back in many pieces; this uses the piece nearest
+    `near`, or nearest their middle.
+    """
+    params = {"q": query, "format": "jsonv2", "limit": 20}
     if near:
         west, east = near["lng"] - .06, near["lng"] + .06
         params.update(viewbox=f"{west},{near['lat'] + .05},{east},{near['lat'] - .05}",
@@ -237,7 +400,18 @@ def lookup(query, near=None):
                             "You can still click the map to place the pin.")
         finally:
             time.sleep(1)
-    return clean_pin({"lat": found[0]["lat"], "lng": found[0]["lon"]}) if found else None
+    if not found:
+        return None, ""
+    best = found[0]
+    if best.get("category") == "highway" and street(query.split(",")[0])[1]:
+        pieces = [f for f in found if f.get("category") == "highway"
+                  and f.get("name") == best.get("name")]
+        spots = [(float(f["lat"]), float(f["lon"])) for f in pieces]
+        middle = ((near["lat"], near["lng"]) if near else
+                  tuple(sorted(axis)[len(axis) // 2] for axis in zip(*spots)))
+        best = min(zip(spots, pieces), key=lambda x: metres(x[0], middle))[1]
+    return (clean_pin({"lat": best["lat"], "lng": best["lon"]}),
+            ", ".join(best["display_name"].split(", ")[:3]))
 
 
 def clean_pin(pin):
@@ -359,8 +533,32 @@ class Desk:
             raise DeskError("Type a location first.")
         with self.lock:
             near = around(place, self.pins())
-        pin = near and lookup(caption_parts(place)[0], near)
-        return {"pin": pin or lookup(place), "near": near}
+            pins = [p for p in self.pins().values() if p]
+        first = caption_parts(place)[0]
+        area = place.partition(",")[2].strip()
+        areas = sf_area(area) if area else set()
+        if areas:  # a San Francisco neighborhood
+            near = middle_of([n for n in sf_streets()["nodes"] if areas & set(n[3])])
+        pair = corner(first)
+        if pair:
+            if not near and area:
+                near = lookup(area)[0]
+            if not near:  # no area given: assume San Francisco if photos are there
+                pins = [p for p in pins if in_sf(p)] or pins
+            if not near and pins:
+                near = {k: sorted(p[k] for p in pins)[len(pins) // 2]
+                        for k in ("lat", "lng")}
+            # never fall back to a name search: it answers corners with a nearby shop
+            pin, name = find_corner(pair, near) if near else (None, "")
+            return {"pin": pin, "name": name, "near": near}
+        if areas and street(first)[1]:
+            pin, name = sf_street(first, areas)
+            if pin:
+                return {"pin": pin, "name": name, "near": near}
+        pin, name = lookup(first, near) if near else (None, "")
+        if not pin:
+            pin, name = lookup(place)
+        return {"pin": pin, "name": name, "near": near}
 
     def add(self, name, project, tmp, digest, folders=()):
         ext = os.path.splitext(name)[1].lower()
