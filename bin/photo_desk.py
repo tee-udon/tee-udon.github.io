@@ -377,7 +377,7 @@ def crossing(pair, streets, near):
     return None, ""
 
 
-def lookup(query, near=None):
+def lookup(query, near=None, kinds=None):
     """(pin, name) of the best OpenStreetMap match, or (None, "").
 
     A street comes back in many pieces; this uses the piece nearest
@@ -400,6 +400,8 @@ def lookup(query, near=None):
                             "You can still click the map to place the pin.")
         finally:
             time.sleep(1)
+    if kinds:
+        found = [f for f in found if f.get("category") in kinds]
     if not found:
         return None, ""
     best = found[0]
@@ -541,6 +543,11 @@ class Desk:
             near = middle_of([n for n in sf_streets()["nodes"] if areas & set(n[3])])
         pair = corner(first)
         if pair:
+            if not near and area and "," not in area:
+                # many cities have a Union Square: try the one in San Francisco
+                near = lookup(f"{area}, San Francisco",
+                              kinds=("place", "boundary", "leisure"))[0]
+                near = near if in_sf(near) else None
             if not near and area:
                 near = lookup(area)[0]
             if not near:  # no area given: assume San Francisco if photos are there

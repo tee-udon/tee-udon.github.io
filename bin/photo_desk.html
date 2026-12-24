@@ -137,8 +137,8 @@
   .combo li[aria-selected=true], .combo li:hover { background: var(--table); }
   .pinHead { display: flex; justify-content: space-between; margin-bottom: 5px; font-weight: 550; }
   .pinHead .link { font-weight: 400; }
-  #pinMap { height: 210px; border: 1px solid var(--line); border-radius: 7px; background: var(--well); isolation: isolate; cursor: crosshair; }
-  #pinMap .leaflet-control-attribution { font-size: 10px; }
+  #pinMap, #placeMap { height: 210px; border: 1px solid var(--line); border-radius: 7px; background: var(--well); isolation: isolate; cursor: crosshair; }
+  #pinMap .leaflet-control-attribution, #placeMap .leaflet-control-attribution { font-size: 10px; }
   .pin { border: 3px solid #fff; border-radius: 50%; background: #b3321c; box-shadow: 0 1px 6px rgb(0 0 0 / .6); cursor: grab; }
   .next { position: sticky; bottom: -20px; z-index: 1; display: flex; align-items: center; gap: 12px; margin: 18px -20px -20px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--paper); }
   .next .hint { margin: 0; }
@@ -159,6 +159,22 @@
     background: var(--paper); border: 1px solid var(--line); border-radius: 12px;
   }
   dialog::backdrop { background: rgb(0 0 0 / .45); }
+  dialog.wide { width: min(680px, calc(100vw - 32px)); max-width: none; }
+  .places { max-height: 56vh; overflow: auto; margin: 0 0 16px; border-top: 1px solid var(--line); }
+  .place { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .place h3 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .place .thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .place .thumbs button { padding: 0; border: 0; border-radius: 5px; background: var(--well); overflow: hidden; cursor: zoom-in; }
+  .place .thumbs img { display: block; height: 84px; width: auto; max-width: 160px; object-fit: cover; }
+  .place .thumbs .big { flex-basis: 100%; cursor: zoom-out; }
+  .place .thumbs .big img { height: auto; width: auto; max-width: 100%; max-height: 48vh; margin: auto; }
+  .place .status { margin: 2px 0 8px; color: var(--quiet); font-size: 13px; }
+  .place.done .status::before { content: "✓ "; color: #1c7c43; font-weight: 700; }
+  .place .pinTools { margin: 0; }
+  #placeMap { margin-top: 10px; }
+  .placesHead { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
+  .placesHead p { margin: 0; }
+  .placesHead .btn { flex: none; }
   dialog h2 { margin: 0 0 10px; font-size: 19px; }
   dialog p { margin: 0 0 12px; overflow-wrap: anywhere; }
   dialog ul { margin: 0 0 14px; padding-left: 20px; }
@@ -870,10 +886,107 @@ function openDialog(title, body, buttons) {
     b.onclick = action;
     return b;
   }));
+  $('dialog').classList.toggle('wide', body.some(b => b.classList.contains('places')));
   if (!$('dialog').open) $('dialog').showModal();
 }
 const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
 const listOf = lines => { const ul = document.createElement('ul'); ul.append(...lines.map(l => el('li', l))); return ul; };
+
+/* ---- missing pins, in the publish box ---- */
+let placeMap, placeDot, placeRow;
+function showPlaceMap(row, near) {
+  if (!placeMap) {
+    const box = el('div');
+    box.id = 'placeMap';
+    row.box.append(box);
+    placeMap = L.map(box, { attributionControl: false }).setView([37.76, -122.44], 11);
+    L.control.attribution({ prefix: false }).addTo(placeMap);
+    L.control.layers({ Streets: streets().addTo(placeMap), Satellite: satellite() }, null, { collapsed: false }).addTo(placeMap);
+    placeDot = L.marker([0, 0], { draggable: true, title: 'Drag to move', icon: L.divIcon({ className: 'pin', iconSize: [20, 20] }) });
+    placeDot.on('dragend', () => placeRow.place(placeDot.getLatLng(), 'Pin placed.'));
+    placeMap.on('click', e => placeRow.place(e.latlng, 'Pin placed.'));
+  }
+  const again = placeRow === row;
+  placeRow = row;
+  if (!again) row.box.append(placeMap.getContainer());
+  placeMap.getContainer().hidden = false;
+  placeMap.invalidateSize();
+  const { pin } = row;
+  if (pin?.lat !== undefined) placeDot.setLatLng(pin).addTo(placeMap); else placeDot.remove();
+  if (pin?.lat !== undefined && !again) placeMap.setView(pin, 16, { animate: false });
+  else if (near) placeMap.setView(near, 14, { animate: false });
+  document.querySelectorAll('.place .toggle').forEach(b => { b.textContent = row.box.contains(b) ? 'Hide map' : 'Show map'; });
+}
+
+function placeList(names, leaving) {
+  placeRow = null;
+  const rows = names.map(name => {
+    const box = el('section'), thumbs = el('div'), status = el('p', 'No pin yet'), tools = el('div');
+    const row = { box, pin: undefined };
+    const photos = leaving.filter(p => p.location === name);
+    box.className = 'place'; thumbs.className = 'thumbs'; status.className = 'status'; tools.className = 'pinTools';
+    status.setAttribute('aria-live', 'polite');
+    for (const p of photos.slice(0, 5)) {
+      const b = el('button'), img = el('img');
+      img.src = `/photo/${p.id}/600`; img.alt = p.filename;
+      b.setAttribute('aria-label', `Enlarge ${p.filename}`);
+      b.onclick = () => { img.src = `/photo/${p.id}/${b.classList.toggle('big') ? 1600 : 600}`; };
+      b.append(img);
+      thumbs.append(b);
+    }
+    if (photos.length > 5) thumbs.append(el('span', `+${photos.length - 5} more`));
+    row.place = async (at, note) => {
+      row.pin = at ? { lat: at.lat, lng: at.lng } : {};
+      status.textContent = note;
+      box.classList.add('done');
+      find.textContent = 'Find again';
+      if (placeRow === row && !placeMap.getContainer().hidden) showPlaceMap(row);
+      await edit({ pin: row.pin }, state.photos.filter(p => p.location === name).map(p => p.id));
+    };
+    row.find = async open => {
+      find.disabled = true;
+      status.textContent = 'Looking…';
+      try {
+        const { pin, name: found, near } = await api('/api/find', { place: name });
+        row.near = near;
+        if (!box.isConnected) return;   // the box was closed, or publishing began
+        if (pin) {
+          if (placeRow === row) placeRow = null;   // so the map moves to the new pin
+          await row.place(pin, `Found ${found}. Check it on the map.`);
+          if (open) showPlaceMap(row);
+        } else {
+          status.textContent = 'Couldn’t find that place. Click the map to place the pin.';
+          if (open) showPlaceMap(row, near);
+        }
+      } catch (e) { status.textContent = e.message; }
+      finally { find.disabled = false; }
+    };
+    const find = el('button', 'Find on map'), toggle = el('button', 'Show map'), off = el('button', 'Keep it off the map');
+    find.className = 'btn'; toggle.className = 'link toggle'; off.className = 'link';
+    find.onclick = () => row.find(true);
+    toggle.onclick = () => {
+      if (placeRow === row && !placeMap.getContainer().hidden) {
+        placeMap.getContainer().hidden = true;
+        toggle.textContent = 'Show map';
+      } else showPlaceMap(row, row.near);
+    };
+    off.onclick = () => row.place(null, 'Stays off the map.');
+    tools.append(find, toggle, off);
+    box.append(thumbs, el('h3', name), status, tools);
+    return row;
+  });
+  const head = el('div'), list = el('div'), all = el('button', 'Find all');
+  head.className = 'placesHead'; list.className = 'places'; all.className = 'btn';
+  all.hidden = rows.length < 2;
+  all.onclick = async () => {
+    all.disabled = true;
+    for (const row of rows) if (list.isConnected && row.pin === undefined) await row.find(false);
+    all.disabled = false;
+  };
+  head.append(el('p', `${plural(rows.length, 'place')} ${rows.length === 1 ? 'has' : 'have'} no pin yet. You can add ${rows.length === 1 ? 'it' : 'them'} now, or publish without. Finding one sends its name to OpenStreetMap search services. For a home, put the pin nearby, not on it.`), all);
+  list.append(...rows.map(row => row.box));
+  return [head, list];
+}
 
 $('publish').onclick = () => {
   if (state.waiting) return startPublish([]);
@@ -884,7 +997,7 @@ $('publish').onclick = () => {
   openDialog(`Publish ${plural(leaving.length, 'photo')}?`,
     [listOf(lines), el('p', (leaving.length > 1 && !picks().length ? `You haven’t picked any, so all ${leaving.length} will be published. ` : '') + 'They’ll be public on your site.' + (rest ? ` The other ${rest} on the desk won’t be.` : '')),
       ...storageNote().near ? [el('p', storageNote().text)] : [], ...unpinned.length ? [
-      el('p', `Not on the map yet, because ${unpinned.length === 1 ? 'this place has' : 'these places have'} no pin:`), listOf(unpinned)] : []],
+      ...placeList(unpinned, leaving)] : []],
     [['Cancel', closeDialog], ['Publish', () => startPublish([]), true]]);
 };
 
