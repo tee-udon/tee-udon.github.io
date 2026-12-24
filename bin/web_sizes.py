@@ -90,6 +90,25 @@ def make_web_sizes(src, project, name, rotate_deg=0, root=WEB_ROOT):
         return {"w": tw, "h": th}
 
 
+def make_proof(src, project, name, rotate_deg=0, root=WEB_ROOT):
+    """Quick 600 and 1600 versions for choosing photos; not good enough to publish."""
+    with tempfile.TemporaryDirectory() as tmp:
+        small = os.path.join(tmp, "small.jpg")
+        _run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "90",
+              "-r", str(rotate_deg), "-Z", "1600", src, "--out", small])
+        size = dims(small)
+        if not size:
+            raise RuntimeError(f"unreadable image: {src}")
+        for edge in (GRID_WIDTH, VIEWER_EDGES[0]):
+            dest = web_path(project, edge, name, root)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            cmd = ["cwebp", "-quiet", "-m", "1", "-metadata", "icc", "-q", "80"]
+            if size[0] > edge == GRID_WIDTH:
+                cmd += ["-resize", str(edge), "0"]
+            _run(cmd + [small, "-o", dest + ".part"])
+            os.replace(dest + ".part", dest)
+
+
 def load_sizes():
     if not os.path.exists(SIZES_PATH):
         return {}

@@ -59,7 +59,7 @@
   #blank h2 { margin: 0; font-size: 24px; font-weight: 600; }
   #blank p { margin: 0; max-width: 42ch; color: var(--quiet); }
 
-  #tools { display: flex; gap: 16px; align-items: center; padding: 16px 20px 0; }
+  #tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 16px 20px 0; }
   #sheet {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
     gap: 14px; padding: 14px 20px 80px;
@@ -67,8 +67,36 @@
   .card {
     position: relative; padding: 8px; border-radius: 8px; cursor: pointer;
     background: var(--paper); border: 2px solid transparent; user-select: none;
+    scroll-margin: 74px 0 16px;
   }
   .card[aria-selected=true] { border-color: var(--pick); }
+  .card { content-visibility: auto; contain-intrinsic-size: auto 240px; }
+  .views { display: flex; padding: 2px; border-radius: 8px; background: var(--well); }
+  .views button { padding: 4px 12px; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+  .views button[aria-pressed=true] { background: var(--paper); font-weight: 600; }
+  .views button:disabled { opacity: .5; cursor: default; }
+  #storage { flex-basis: 100%; }
+  #storage .track { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--well); }
+  #storage i { flex: none; } #used { background: var(--quiet); } #adding { background: #1c7c43; }
+  #storage.near #adding { background: #c47a00; } #storage.over #adding { background: #c22f1c; }
+  #storage p { margin: 5px 0 0; color: var(--quiet); font-size: 13px; }
+  #storage.over p { color: #c22f1c; font-weight: 600; }
+  .keys { color: var(--quiet); font-size: 13px; }
+  kbd { margin-left: 8px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--ink); font: inherit; }
+  .mark {
+    position: absolute; top: 14px; left: 14px; width: 28px; height: 28px; padding: 0;
+    border: 2px solid #fff; border-radius: 50%; background: rgb(0 0 0 / .35); color: transparent;
+    font-weight: 700; cursor: pointer; opacity: 0;
+  }
+  .card:hover .mark, .card.picked .mark { opacity: 1; }
+  .card.picked .mark { background: #1c7c43; color: #fff; }
+  #large { position: fixed; inset: 0; z-index: 12; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: #121314; color: #eee; outline: 0; }
+  #large .stage { display: grid; place-items: center; min-height: 0; padding: 14px 14px 0; }
+  #large img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+  #large .bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; }
+  #large .bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #large .bar button { padding: 7px 14px; border: 1px solid #555; border-radius: 7px; background: none; cursor: pointer; }
+  #largePick[aria-pressed=true] { background: #1c7c43 !important; border-color: #1c7c43 !important; font-weight: 600; }
   .frame {
     display: grid; place-items: center; height: 170px; background: var(--well);
     border-radius: 4px; overflow: hidden; color: var(--quiet); font-size: 13px;
@@ -141,7 +169,7 @@
   #steps li.ok::before { content: "✓"; }
 
   #toast {
-    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30;
+    position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 30;
     max-width: min(560px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 8px;
     background: var(--ink); color: var(--paper);
   }
@@ -160,6 +188,7 @@
   <h1>Photo desk</h1>
   <p id="summary" aria-live="polite"></p>
   <button class="btn" id="add">Add photos</button>
+  <button class="btn" id="addFolders">Add folders</button>
   <button class="btn" id="preview">Preview</button>
   <button class="btn main" id="publish">Publish</button>
   <input type="file" id="files" multiple accept=".jpg,.jpeg,.png,.heic" hidden>
@@ -169,13 +198,16 @@
   <section id="blank" hidden>
     <h2>Drop photos here</h2>
     <p>Drag exported photos or a whole folder from Finder. The desk works on copies, so your originals stay as they are.</p>
-    <button class="btn" id="choose">Choose photos</button>
+    <p>Folders named after a project or a place, like “Lloyd Lake, Golden Gate Park”, fill in those details for you.</p>
+    <div class="row" style="margin:0"><button class="btn" id="choose">Choose photos</button><button class="btn" id="chooseFolders">Choose folders</button></div>
   </section>
   <section id="work" hidden>
     <div id="tools">
+      <div class="views" role="group" aria-label="Show"><button id="viewAll"></button><button id="viewPicks"></button></div>
       <button class="link" id="all">Select all</button>
       <button class="link" id="none">Clear selection</button>
-      <span class="hint" style="margin:0">Shift-click for a range, ⌘-click to add one</span>
+      <span class="keys"><kbd>←→↑↓</kbd> move <kbd>P</kbd> pick <kbd>Space</kbd> large <kbd>Enter</kbd> caption <kbd>⌫</kbd> remove <kbd>⌘Z</kbd> undo</span>
+      <div id="storage"><div class="track" aria-hidden="true"><i id="used"></i><i id="adding"></i></div><p id="storageText"></p></div>
     </div>
     <div id="sheet" role="listbox" aria-multiselectable="true" aria-label="Photos to publish"></div>
   </section>
@@ -210,6 +242,11 @@
   </aside>
 </main>
 
+<div id="large" role="dialog" aria-label="Large photo" tabindex="-1" hidden>
+  <div class="stage"><img id="largeImage" alt=""><p id="largeWait"></p></div>
+  <div class="bar"><button id="largeBack" aria-label="Previous">←</button><button id="largeNext" aria-label="Next">→</button><span id="largeText" aria-live="polite"></span><button id="largePick"></button><button id="largeClose">Close</button></div>
+</div>
+
 <dialog id="dialog" aria-labelledby="dialogTitle"><h2 id="dialogTitle"></h2><div id="dialogBody"></div><div class="row" id="dialogRow"></div></dialog>
 <div id="toast" role="status" hidden></div>
 
@@ -218,7 +255,8 @@
 const TOKEN = '{{TOKEN}}';
 const $ = id => document.getElementById(id);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-let state = null, selected = new Set(), anchor = null, uploading = 0;
+let state = null, selected = new Set(), anchor = null, cursor = null, uploading = 0;
+let view = 'all', editing = 0;   // view: 'all' or 'picks'
 const cards = new Map();
 
 async function api(path, body) {
@@ -244,18 +282,19 @@ function toast(message) {
 }
 
 /* ---- state ---- */
-let refreshTimer, refreshNumber = 0;
+let refreshTimer, refreshNumber = 0, skipped = Infinity;
 async function refresh() {
   clearTimeout(refreshTimer);
   const mine = ++refreshNumber;
   let busy = false;
   try {
     const next = await api('/api/state');
-    if (mine !== refreshNumber) return;   // a newer refresh is on its way
+    if (mine !== refreshNumber || editing) return;   // a newer refresh is on its way
     state = next;
-    busy = state.publishing.phase === 'working' ||
+    if (state.skipped > skipped) toast(`Skipped ${plural(state.skipped - skipped, 'photo')} already on the desk.`);
+    skipped = state.skipped;
+    busy = uploading > 0 || state.publishing.phase === 'working' ||
       state.photos.some(p => p.status === 'working');
-    selected = new Set(state.photos.map(p => p.id).filter(id => selected.has(id)));
     render();
   } catch (e) { toast(e.message); }
   refreshTimer = setTimeout(refresh, busy ? 1000 : 30000);
@@ -269,12 +308,25 @@ function problem(p) {
   return '';
 }
 
+const picks = () => state.photos.filter(p => p.picked);
+// what gets published: the picks, or everything when nothing is picked
+const going = () => { const list = picks(); return list.length ? list : state.photos; };
+const shown = () => view === 'picks' ? picks() : state.photos;
+
 const longDate = iso => iso ? new Date(iso + 'T12:00').toLocaleDateString(undefined,
   { day: 'numeric', month: 'short', year: 'numeric' }) : 'No date';
 
 /* ---- drawing ---- */
 function render() {
-  const photos = state.photos, any = photos.length > 0;
+  const any = state.photos.length > 0, picked = picks().length;
+  if (!picked) view = 'all';
+  const photos = shown(), leaving = going(), isGoing = new Set(leaving.map(p => p.id));
+  selected = new Set(photos.map(p => p.id).filter(id => selected.has(id)));
+  $('viewAll').textContent = `All ${state.photos.length}`;
+  $('viewPicks').textContent = `Picks ${picked}`;
+  $('viewPicks').disabled = !picked;
+  $('viewAll').setAttribute('aria-pressed', view === 'all');
+  $('viewPicks').setAttribute('aria-pressed', view === 'picks');
   $('blank').hidden = any || uploading > 0;
   $('work').hidden = $('side').hidden = !any;
   $('main').classList.toggle('empty', !any);
@@ -285,31 +337,34 @@ function render() {
     let card = cards.get(p.id);
     if (!card) { card = makeCard(p.id); cards.set(p.id, card); }
     if ($('sheet').children[i] !== card) $('sheet').insertBefore(card, $('sheet').children[i] || null);
-    drawCard(card, p);
+    drawCard(card, p, isGoing.has(p.id));
   });
   for (const [id, card] of cards) if (!seen.has(id)) { card.remove(); cards.delete(id); }
 
-  const stuck = photos.filter(problem), working = photos.filter(p => p.status === 'working').length;
+  const stuck = leaving.filter(problem);
+  const working = state.photos.filter(p => p.status === 'working').length, waiting = leaving.some(p => p.status === 'working');
   const summary = $('summary');
   summary.textContent = '';
-  if (uploading) summary.textContent = `Copying ${plural(uploading, 'photo')}…`;
+  if (uploading && !any) summary.textContent = `Copying ${plural(uploading, 'photo')}…`;
   else if (state.waiting) summary.textContent = 'Your last batch still needs to be uploaded.';
   else if (any) {
-    summary.append(plural(photos.length, 'photo'), working ? `, preparing ${working}…` : '');
+    summary.append(plural(state.photos.length, 'photo'), picked ? `, ${picked} picked` : '', working + uploading ? `, preparing ${working + uploading}…` : '');
     if (stuck.length) {
       const b = document.createElement('button');
       b.className = 'link';
       b.textContent = `${stuck.length} need${stuck.length === 1 ? 's' : ''} attention`;
-      b.onclick = () => { selected = new Set(stuck.map(p => p.id)); render(); };
+      b.onclick = () => { if (picks().length) view = 'picks'; selected = new Set(stuck.map(p => p.id)); render(); };
       summary.append(' · ', b);
     }
   }
   const busy = state.publishing.phase === 'working';
-  $('publish').textContent = state.waiting ? 'Finish uploading' : any ? `Publish ${plural(photos.length, 'photo')}` : 'Publish';
+  $('publish').textContent = state.waiting ? 'Finish uploading' : any ? `Publish ${plural(leaving.length, 'photo')}` : 'Publish';
   $('publish').disabled = busy || uploading > 0 ||
-    (!state.waiting && (!any || stuck.length > 0 || working > 0));
-  $('preview').disabled = busy || !photos.some(p => p.status === 'ready');
+    (!state.waiting && (!any || stuck.length > 0 || waiting));
+  $('preview').disabled = busy || !leaving.some(p => p.status === 'ready');
   drawSide();
+  drawStorage();
+  drawLarge();
   drawProgress();
 }
 
@@ -318,36 +373,110 @@ function makeCard(id) {
   card.className = 'card';
   card.tabIndex = 0;
   card.setAttribute('role', 'option');
-  card.innerHTML = '<div class="frame"></div><span class="star" hidden>Featured</span><p class="where"></p><p class="what"></p>';
+  card.innerHTML = '<div class="frame"></div><span class="star" hidden>Featured</span><p class="where"></p><p class="what"></p><button class="mark" tabindex="-1">✓</button>';
+  card.querySelector('.mark').onclick = e => { e.stopPropagation(); togglePick([id]); };
+  card.ondblclick = e => { if (!e.target.closest('.mark')) openLarge(id); };
   card.onclick = e => pick(id, e);
-  card.onkeydown = e => {
-    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pick(id, { metaKey: true, shiftKey: e.shiftKey }); }
-  };
   return card;
 }
 
-function drawCard(card, p) {
-  const [frame, star, where, what] = card.children, issue = problem(p);
+function drawCard(card, p, isGoing) {
+  const [frame, star, where, what, mark] = card.children, issue = isGoing ? problem(p) : '';
+  mark.setAttribute('aria-label', p.picked ? 'Remove from picks' : 'Pick this photo');
+  mark.setAttribute('aria-pressed', p.picked);
+  card.classList.toggle('picked', p.picked);
   card.setAttribute('aria-selected', selected.has(p.id));
   if (p.status === 'ready' && !frame.querySelector('img')) {
     const img = new Image();
+    img.loading = 'lazy';
+    img.decoding = 'async';
     img.src = `/photo/${p.id}/600`;
     img.alt = p.filename;
     img.draggable = false;
     frame.replaceChildren(img);
   } else if (p.status !== 'ready') frame.textContent = p.status === 'working' ? 'Preparing…' : 'Can’t read this file';
   star.hidden = !p.featured;
-  where.textContent = p.location || issue || 'Needs a location';
-  where.classList.toggle('need', !p.location);
+  where.textContent = p.location || issue || (isGoing ? 'Needs a location' : 'No location yet');
+  where.classList.toggle('need', !p.location && isGoing);
   const project = state.projects.find(x => x.key === p.project);
   what.textContent = p.location && issue ? issue : `${longDate(p.date)} · ${project ? project.title : p.project}`;
   what.classList.toggle('need', Boolean(p.location && issue));
   card.title = p.filename;
 }
 
+/* ---- storage ---- */
+const size = bytes => bytes < 995e6 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
+function storageNote() {
+  const { used, each, limit, adding } = state.storage, total = used + adding, count = going().length;
+  const what = picks().length ? plural(count, 'pick') : count === 1 ? 'this photo' : `all ${count}`;
+  return { total, limit, over: total > limit, near: total > limit * .8, text: total > limit
+    ? `Too much for GitHub: ${size(used)} on your site plus about ${size(adding)} for ${what} is over its 1 GB limit. Take out about ${Math.ceil((total - limit) / each)}.`
+    : `${size(used)} of 1 GB used on your site${count ? `, plus about ${size(adding)} for ${what}` : ''}. Room for about ${Math.floor((limit - total) / each).toLocaleString()} more.` };
+}
+function drawStorage() {
+  const { used, limit, adding } = state.storage, note = storageNote();
+  $('used').style.width = Math.min(100, used / limit * 100) + '%';
+  $('adding').style.width = Math.min(100, adding / limit * 100) + '%';
+  $('storage').className = note.over ? 'over' : note.near ? 'near' : '';
+  $('storageText').textContent = note.text;
+}
+
+/* ---- picking ---- */
+function togglePick(ids) {
+  const list = state.photos.filter(p => ids.includes(p.id));
+  if (!list.length) return;
+  const picked = !list.every(p => p.picked);
+  if (!picked && view === 'picks') {   // they leave this view: carry on from the next one
+    const order = shown().map(p => p.id), first = order.findIndex(id => ids.includes(id));
+    const left = order.filter(id => !ids.includes(id)), next = left[Math.min(first, left.length - 1)];
+    if (next && selected.has(ids[0])) { selected = new Set([next]); anchor = cursor = next; }
+  }
+  edit({ picked }, list.map(p => p.id));
+}
+
+function setView(name) {
+  view = name;
+  if (!shown().some(p => p.id === cursor)) cursor = anchor = null;
+  render();
+  scrollTo(0, 0);
+}
+
+const largeOpen = () => !$('large').hidden;
+function openLarge(id = cursor) {
+  const list = shown();
+  if (!list.length) return;
+  if (!list.some(p => p.id === id)) id = list[0].id;
+  $('large').hidden = false;
+  document.body.style.overflow = 'hidden';
+  pick(id, {});
+}
+function closeLarge() {
+  $('large').hidden = true;
+  document.body.style.overflow = '';
+  const card = cards.get(cursor);
+  card?.focus({ preventScroll: true });
+  card?.scrollIntoView({ block: 'nearest' });
+}
+function drawLarge() {
+  if (!largeOpen()) return;
+  const list = shown(), at = list.findIndex(p => p.id === cursor), p = list[at];
+  if (!p) return closeLarge();
+  const img = $('largeImage'), ready = p.status === 'ready';
+  $('largeWait').hidden = ready;
+  $('largeWait').textContent = p.status === 'failed' ? 'Can’t read this file' : 'Preparing…';
+  img.hidden = !ready;
+  const src = `/photo/${p.id}/1600`;
+  if (ready && img.getAttribute('src') !== src) { img.src = src; img.alt = p.filename; }
+  $('largeText').textContent = `${at + 1} of ${list.length} · ${p.location || p.filename}`;
+  $('largePick').textContent = p.picked ? '✓ Picked' : 'Pick (P)';
+  $('largePick').setAttribute('aria-pressed', p.picked);
+  for (const near of [list[at + 1], list[at - 1]]) if (near?.status === 'ready') new Image().src = `/photo/${near.id}/1600`;
+}
+
 function pick(id, e) {
+  cursor = id;
   document.activeElement.blur();   // saves a half-typed field to the old selection
-  const order = state.photos.map(p => p.id);
+  const order = shown().map(p => p.id);
   if (e.shiftKey && anchor && order.includes(anchor)) {
     const [a, b] = [order.indexOf(anchor), order.indexOf(id)].sort((x, y) => x - y);
     if (!e.metaKey) selected.clear();
@@ -358,7 +487,7 @@ function pick(id, e) {
     anchor = id;
   }
   render();
-  cards.get(id)?.focus({ preventScroll: true });
+  (largeOpen() ? $('large') : cards.get(id))?.focus({ preventScroll: true });
 }
 
 const chosen = () => state.photos.filter(p => selected.has(p.id));
@@ -478,9 +607,12 @@ $('streets').onclick = () => {
 /* ---- editing ---- */
 async function edit(changes, ids = [...selected]) {
   for (const p of state.photos) if (ids.includes(p.id)) Object.assign(p, changes);
+  if ('picked' in changes) state.storage.adding = going().length * state.storage.each;   // exact sizes follow
   render();
+  editing++;   // quick edits in a row: only the last one redraws from the server
   try { await api('/api/edit', { ids, changes }); }
   catch (e) { toast(e.message); }
+  if (--editing) return;
   await refresh();
 }
 
@@ -534,53 +666,116 @@ $('keep').onclick = () => edit({ keepBoth: true }, chosen().filter(p => p.duplic
 async function removeSelected() {
   const ids = [...selected];
   if (!ids.length) return;
+  document.activeElement.blur();
+  const order = shown().map(p => p.id), first = order.findIndex(id => selected.has(id));
+  const left = order.filter(id => !selected.has(id));
   try {
     await api('/api/remove', { ids });
-    toast(`Removed ${plural(ids.length, 'photo')} from the desk. Your originals are untouched.`);
+    // carry on from the photo that moves into the gap
+    const next = left[Math.min(first, left.length - 1)];
+    selected = new Set(next ? [next] : []);
+    anchor = cursor = next || null;
+    toast(`Removed ${plural(ids.length, 'photo')} from the desk. Press ⌘Z to undo.`);
   } catch (e) { toast(e.message); }
-  refresh();
+  await refresh();
+  if (!largeOpen()) cards.get(cursor)?.focus({ preventScroll: true });
 }
+
+async function undoRemove() {
+  try {
+    const { ids } = await api('/api/restore', {});
+    if (!ids.length) return toast('Nothing to undo.');
+    await refresh();
+    selected = new Set(ids);
+    anchor = cursor = ids[0];
+    render();
+    if (!largeOpen()) cards.get(cursor)?.focus();
+    toast(`Put back ${plural(ids.length, 'photo')}.`);
+  } catch (e) { toast(e.message); }
+}
+
+function move(key, extend) {
+  const order = shown().map(p => p.id), at = order.indexOf(cursor);
+  let to = 0;
+  if (at >= 0 && largeOpen()) {
+    to = at + (key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1);
+    if (to < 0 || to >= order.length) return;
+  } else if (at >= 0) {
+    const top = cards.get(order[0]).offsetTop;
+    const across = order.filter(id => cards.get(id).offsetTop === top).length;
+    to = at + { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -across, ArrowDown: across }[key];
+    if (key === 'ArrowDown' && to >= order.length && Math.floor(at / across) < Math.floor((order.length - 1) / across)) to = order.length - 1;
+    if (to < 0 || to >= order.length) return;
+  }
+  pick(order[to], { shiftKey: extend });
+  cards.get(order[to]).scrollIntoView({ block: 'nearest' });
+}
+
 $('remove').onclick = removeSelected;
-$('all').onclick = () => { selected = new Set(state.photos.map(p => p.id)); render(); };
+$('all').onclick = () => { selected = new Set(shown().map(p => p.id)); render(); };
 $('none').onclick = () => { selected.clear(); render(); };
 document.addEventListener('keydown', e => {
-  if ($('dialog').open || e.target.matches('input') || !state?.photos.length) return;
-  if ((e.metaKey || e.ctrlKey) && e.key === 'a') { e.preventDefault(); $('all').click(); }
-  else if (e.key === 'Escape') $('none').click();
+  if ($('dialog').open || !state || e.target.matches('input') || e.target.closest('#pinMap')) return;
+  const command = e.metaKey || e.ctrlKey;
+  if (command && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); if (!e.repeat) undoRemove(); }
+  else if (!state.photos.length) return;
+  else if (command && e.key === 'a') { e.preventDefault(); $('all').click(); }
+  else if (command || e.altKey) return;
+  else if (e.key.startsWith('Arrow')) { e.preventDefault(); move(e.key, e.shiftKey); }
+  else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); if (!e.repeat) removeSelected(); }
+  else if (e.key === 'Escape') largeOpen() ? closeLarge() : $('none').click();
+  else if (e.key.toLowerCase() === 'p') { if (!e.repeat) togglePick(largeOpen() ? [cursor] : [...selected]); }
+  else if (e.target.closest('button, a')) return;   // Space and Enter press the button
+  else if (e.key === ' ') { e.preventDefault(); if (!e.repeat) largeOpen() ? closeLarge() : openLarge(); }
+  else if (e.key === 'Enter' && selected.size && !largeOpen()) { e.preventDefault(); $('location').focus(); }
 });
+$('viewAll').onclick = () => setView('all');
+$('viewPicks').onclick = () => setView('picks');
+$('largeClose').onclick = closeLarge;
+$('largePick').onclick = () => { togglePick([cursor]); $('large').focus(); };
+$('largeBack').onclick = () => { move('ArrowLeft'); $('large').focus(); };
+$('largeNext').onclick = () => { move('ArrowRight'); $('large').focus(); };
 
 /* ---- adding ---- */
+const folderNames = new WeakMap();   // File -> names of the folders it was dropped in
 async function addFiles(files) {
   const good = files.filter(f => /\.(jpe?g|png|heic)$/i.test(f.name) && !f.name.startsWith('.'));
   if (!good.length) return toast('Those aren’t photos the desk can use. Try JPEG, PNG or HEIC.');
   const project = shared('project') || state.lastProject;
   const added = new Set(), errors = [];
-  let already = 0;
+  let already = 0, filled = 0;
   uploading += good.length;
-  render();
+  const before = String([...selected]);
+  refresh();   // shows them as they arrive
   const queue = good.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const worker = async () => {
     for (let file; (file = queue.shift());) {
       try {
-        const query = new URLSearchParams({ name: file.name, project });
+        const query = new URLSearchParams({ name: file.name, project, folders: JSON.stringify(folderNames.get(file) || []) });
         const result = await api('/api/upload?' + query, file);
         result.already ? already++ : added.add(result.id);
+        if (result.fromFolder) filled++;
       } catch (e) { errors.push(e.message); }
       uploading--;
-      render();
     }
   };
   await Promise.all([worker(), worker()]);
-  if (added.size) selected = added;
+  if (added.size && String([...selected]) === before) selected = added;
   await refresh();
   if (errors.length) toast(errors[0] + (errors.length > 1 ? ` (${errors.length} photos weren’t added)` : ''));
-  else if (already) toast(`Skipped ${plural(already, 'photo')} already on the desk.`);
+  else if (filled || already) toast([
+    filled && `Filled in ${plural(filled, 'photo')} from folder names. Check them before publishing.`,
+    already && `Skipped ${plural(already, 'photo')} already on the desk.`].filter(Boolean).join(' '));
 }
 
 async function filesFromDrop(items) {
   const entries = [...items].map(i => i.webkitGetAsEntry?.()).filter(Boolean), files = [];
   const walk = async entry => {
-    if (entry.isFile) files.push(await new Promise((ok, no) => entry.file(ok, no)));
+    if (entry.isFile) {
+      const file = await new Promise((ok, no) => entry.file(ok, no));
+      folderNames.set(file, entry.fullPath.split('/').slice(1, -1));
+      files.push(file);
+    }
     else {
       const reader = entry.createReader();
       for (;;) {
@@ -607,6 +802,24 @@ addEventListener('drop', async e => {
   catch { toast('Couldn’t read what you dropped. Try Add photos instead.'); }
 });
 $('add').onclick = $('choose').onclick = () => $('files').click();
+$('addFolders').onclick = $('chooseFolders').onclick = async () => {
+  const buttons = [$('addFolders'), $('chooseFolders')];
+  buttons.forEach(b => { b.disabled = true; });
+  try {
+    const project = shared('project') || state.lastProject;
+    const { cancelled, ids, filled, already } = await api('/api/add-folders', { project });   // waits for the Mac window
+    if (!cancelled) {
+      await refresh();
+      // just the first, so a stray P or Backspace can't hit every photo
+      if (ids.length) { view = 'all'; selected = new Set([ids[0]]); cursor = anchor = ids[0]; render(); }
+      toast([!ids.length && !already && 'There are no photos in those folders.',
+        ids.length && `Added ${plural(ids.length, 'photo')}. You can start picking while the rest load.`,
+        filled && `Filled in ${filled} from folder names.`,
+        already && `Skipped ${already} already on the desk.`].filter(Boolean).join(' '));
+    }
+  } catch (e) { toast(e.message); }
+  buttons.forEach(b => { b.disabled = false; });
+};
 $('files').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) addFiles(files); };
 
 /* ---- preview and publish ---- */
@@ -638,11 +851,13 @@ const listOf = lines => { const ul = document.createElement('ul'); ul.append(...
 
 $('publish').onclick = () => {
   if (state.waiting) return startPublish([]);
-  const lines = state.projects.map(p => [p, state.photos.filter(x => x.project === p.key).length])
+  const leaving = going(), rest = state.photos.length - leaving.length;
+  const lines = state.projects.map(p => [p, leaving.filter(x => x.project === p.key).length])
     .filter(([, n]) => n).map(([p, n]) => `${plural(n, 'photo')} in ${p.title}`);
-  const unpinned = [...new Set(state.photos.filter(p => !p.pin).map(p => p.location))];
-  openDialog(`Publish ${plural(state.photos.length, 'photo')}?`,
-    [listOf(lines), el('p', 'They’ll be public on your site.'), ...unpinned.length ? [
+  const unpinned = [...new Set(leaving.filter(p => !p.pin).map(p => p.location))];
+  openDialog(`Publish ${plural(leaving.length, 'photo')}?`,
+    [listOf(lines), el('p', (leaving.length > 1 && !picks().length ? `You haven’t picked any, so all ${leaving.length} will be published. ` : '') + 'They’ll be public on your site.' + (rest ? ` The other ${rest} on the desk won’t be.` : '')),
+      ...storageNote().near ? [el('p', storageNote().text)] : [], ...unpinned.length ? [
       el('p', `Not on the map yet, because ${unpinned.length === 1 ? 'this place has' : 'these places have'} no pin:`), listOf(unpinned)] : []],
     [['Cancel', closeDialog], ['Publish', () => startPublish([]), true]]);
 };
@@ -679,13 +894,21 @@ function drawProgress() {
   } else if (p.phase === 'done') {
     const link = Object.assign(el('a', 'See them on your site'), { href: p.url, target: '_blank' });
     openDialog(p.live ? `${plural(p.count, 'photo')} published` : 'Uploaded, not visible yet',
-      [p.live ? el('p', 'They’re live now.') : el('p', 'GitHub is taking longer than usual to update the site. Check again in a few minutes.'), link],
-      [['Done', dismiss, true]]);
+      [p.live ? el('p', 'They’re live now.') : el('p', 'GitHub is taking longer than usual to update the site. Check again in a few minutes.'), link,
+       ...state.photos.length ? [el('p', `${plural(state.photos.length, 'photo')} you didn’t publish ${state.photos.length === 1 ? 'is' : 'are'} still on the desk. Clear ${state.photos.length === 1 ? 'it' : 'them'} or keep ${state.photos.length === 1 ? 'it' : 'them'} for later? Your originals stay either way.`)] : []],
+      state.photos.length ? [['Clear the rest', clearRest], ['Keep them', dismiss, true]] : [['Done', dismiss, true]]);
   } else if (p.phase === 'error') {
     openDialog('Publishing stopped', [el('p', p.message), el('p', state.waiting
       ? 'Your photos are saved. Choose Finish uploading to try again.' : 'Nothing was published, and your draft is still here.')],
       [['Close', dismiss, true]]);
   } else if (progressShown) { progressShown = false; $('dialog').close(); }
+}
+async function clearRest() {
+  const ids = state.photos.map(p => p.id);
+  await dismiss();
+  selected = new Set(ids);
+  view = 'all';
+  removeSelected();
 }
 const closeDialog = () => $('dialog').close();
 async function dismiss() {
