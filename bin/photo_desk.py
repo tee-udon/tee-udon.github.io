@@ -106,6 +106,52 @@ def caption_of(line):
     return raw.strip()
 
 
+def read_site():
+    """Every published photo, as {id: {project, filename, location, ...}}."""
+    covers = {}
+    folder = os.path.join(REPO, "_photography")
+    for name in os.listdir(folder):
+        if name.endswith(".md") and not name.startswith("."):
+            meta = dict(re.findall(r"^(\w+):[ \t]*(.*?)[ \t]*$",
+                                   read_text(os.path.join(folder, name)).split("---")[1], re.M))
+            covers[meta.get("data_key")] = meta.get("cover", "").strip("\"'")
+    found = {}
+    for project in projects():
+        key = project["key"]
+        for entry in split_entries(read_text(os.path.join(DATA_DIR, key + ".yml")))[1]:
+            name, date = field(entry, "filename"), field(entry, "date")
+            pid = hashlib.sha256(f"{key}/{name}".encode()).hexdigest()[:16]
+            found[pid] = {"id": pid, "filename": name, "project": key,
+                          "location": next(filter(None, map(caption_of, entry.splitlines())), ""),
+                          "date": date[:10], "featured": field(entry, "featured") == "true",
+                          "cover": covers.get(key) == name}
+    return found
+
+
+def split_entries(text):
+    """(whatever comes first, [each photo's lines]) of a project's YAML."""
+    first, *entries = re.split(r"(?m)^(?=- filename:)", text)
+    return first, entries
+
+
+def field(entry, key):
+    match = re.search(rf"(?m)^[- ]+{key}:[ \t]*(.*?)[ \t]*$", entry)
+    return match[1].strip("\"'") if match else ""
+
+
+def with_field(entry, key, value):
+    """An entry with one field set, or removed when value is None."""
+    line = re.compile(rf"(?m)^([- ]) {key}:.*\n?")
+    old = line.search(entry)
+    if value is None:
+        return line.sub("", entry, count=1)
+    new = f"{old[1] if old else ' '} {key}: {value}\n"
+    if old:
+        return entry[:old.start()] + new + entry[old.end():]
+    body = entry.rstrip("\n")
+    return body + "\n" + new + entry[len(body) + 1:]
+
+
 def used_places():
     """Every location on the site, most used first."""
     counts = {}
@@ -256,6 +302,10 @@ def folder_bytes(folder):
                if name.endswith(".webp"))
 
 
+class NotUploaded(DeskError):
+    """Committed here, but GitHub couldn't be reached."""
+
+
 class Desk:
     def __init__(self):
         os.makedirs(ORIGINALS, exist_ok=True)
@@ -270,6 +320,7 @@ class Desk:
         self.storage = site_storage()
         self.looker = ThreadPoolExecutor(1)  # finds pins, one at a time
         self.looking = set()
+        self.site_cache = (None, {})
         self.skipped = 0  # copies of photos already here, found while preparing
         self.draft = {"photos": [], "places": {}, "committed": None,
                       "last_project": None}
@@ -302,13 +353,66 @@ class Desk:
                 {**load_places(), **self.draft["places"]}.items()
                 if isinstance(pin, dict)}
 
+    def site(self):
+        """Published photos with the changes waiting on the desk applied."""
+        paths = [os.path.join(DATA_DIR, p["key"] + ".yml") for p in projects()]
+        stamp = [(p, os.stat(p).st_mtime_ns, os.path.getsize(p)) for p in paths]
+        if self.site_cache[0] != stamp:
+            self.site_cache = (stamp, read_site())
+        edits = self.draft.get("edits", {})
+        return {pid: {**p, **edits.get(pid, {}), "changed": pid in edits,
+                      "was": {k: p[k] for k in ("project", "location", "date", "featured")}}
+                for pid, p in self.site_cache[1].items()}
+
+    def captioned(self):
+        """Photos whose captions are being worked on: the draft and changed ones."""
+        return self.draft["photos"] + [p for p in self.site().values() if p["changed"]]
+
+    def edit_site(self, ids, changes):
+        """Note changes to published photos; they wait for update_site()."""
+        self.site()
+        edits = self.draft.setdefault("edits", {})
+        for pid in ids:
+            base = self.site_cache[1].get(pid)
+            if not base:
+                continue
+            if base["cover"] and changes.get("project", base["project"]) != base["project"]:
+                raise DeskError(f"{base['filename']} is its project's cover photo, "
+                                "so it has to stay there.")
+            new = {**edits.get(pid, {}), **{k: changes[k] for k in (
+                "project", "location", "date", "featured") if k in changes}}
+            new = {k: v for k, v in new.items() if v != base[k]}
+            edits.pop(pid, None)
+            if new:
+                edits[pid] = new
+            if "pin" in changes:
+                place = new.get("location", base["location"])
+                if place:
+                    self.draft["places"][place] = changes["pin"]
+
+    def moved_pins(self):
+        """{place: pin} on the desk that differ from the site, for published places."""
+        saved, used = load_places(), {p["location"] for p in self.site().values()}
+        return {place: pin for place, pin in self.draft["places"].items()
+                if place in used and saved.get(place) != pin}
+
+    def undo_edits(self):
+        with self.lock:
+            self.check_editable()
+            drafted = {p["location"] for p in self.draft["photos"]}
+            for place in self.moved_pins():
+                if place not in drafted:
+                    del self.draft["places"][place]
+            self.draft["edits"] = {}
+            self.save()
+
     def study(self, place):
         """What to do about a caption: {pin, name} or {question} to ask."""
         with self.lock:
             pins = self.pins()
             settled = place in self.draft.setdefault("settled", [])
             others = used_places()
-            others += [p["location"] for p in self.draft["photos"]
+            others += [p["location"] for p in self.captioned()
                        if p["location"] and p["location"] not in others]
         if not settled:
             same = same_place(place, others)
@@ -335,7 +439,8 @@ class Desk:
             raise DeskError("Type a location first.")
         result = self.study(place)
         with self.lock:
-            if place not in {p["location"] for p in self.draft["photos"]}:
+            if place not in {p["location"] for p in [*self.draft["photos"],
+                                                      *self.site().values()]}:
                 return {}  # the caption was changed meanwhile
             if place in self.pins() and not again:
                 return {}  # placed by hand meanwhile
@@ -390,6 +495,9 @@ class Desk:
                 for p in self.draft["photos"]:
                     if p["location"] == place:
                         p["location"] = new
+                self.edit_site([pid for pid, p in self.site().items()
+                                if p["changed"] and p["location"] == place],
+                               {"location": new})
                 self.draft["places"].pop(place, None)
                 if question.get("pin") and new not in self.pins():
                     self.draft["places"][new] = question["pin"]
@@ -415,7 +523,8 @@ class Desk:
 
     def doubts(self, pins):
         """(questions, odd pins) for the captions now on the desk."""
-        used = {p["location"] for p in self.draft["photos"] if p["location"]}
+        used = {p["location"] for p in self.captioned() if p["location"]}
+        used |= self.moved_pins().keys()
         settled = self.draft.get("settled", [])
         asked = {place: q for place, q in self.draft.get("questions", {}).items()
                  if place in used and (q["kind"] in ("same", "slip") or place not in pins)}
@@ -467,6 +576,109 @@ class Desk:
                 changes[fix["place"]] = to
         if not changes:
             raise DeskError("There's nothing to change.")
+        def apply(places, texts, move):
+            count = 0
+            for old, new in changes.items():
+                pin = places.pop(old, None)
+                if new not in places:
+                    pin = street_slip(new)[1] or pin
+                    if pin is not None:
+                        places[new] = pin
+            for key, text in texts.items():
+                lines = text.splitlines(keepends=True)
+                for i, line in enumerate(lines):
+                    if (old := caption_of(line)) in changes:
+                        head = line[:line.index("location:")]
+                        lines[i] = (f"{head}location: "
+                                    f"{json.dumps(changes[old], ensure_ascii=False)}\n")
+                        count += 1
+                texts[key] = "".join(lines)
+            return count
+
+        count = self.change_site(apply, f"Fix {len(changes)} photo "
+                                 f"caption{'s' if len(changes) > 1 else ''}\n")
+        return {"captions": len(changes), "photos": count}
+
+    def update_site(self):
+        """Apply the waiting changes to published photos, then commit and upload."""
+        with self.lock:
+            site, edits = self.site(), dict(self.draft.get("edits", {}))
+            pins, moved = self.pins(), self.moved_pins()
+        edits = {pid: e for pid, e in edits.items() if pid in site}
+        if not edits and not moved:
+            raise DeskError("There's nothing to update.")
+        if any(not site[pid]["location"] or not site[pid]["date"] for pid in edits):
+            raise DeskError("Every published photo needs a location and a date.")
+        base = self.site_cache[1]
+
+        def apply(places, texts, move):
+            sizes = load_sizes()
+            parts = {key: split_entries(text) for key, text in texts.items()}
+            for pid, edit in edits.items():
+                old, new = base[pid], site[pid]
+                entries = parts[old["project"]][1]
+                at = next(i for i, e in enumerate(entries)
+                          if field(e, "filename") == old["filename"])
+                entry = entries[at]
+                if "location" in edit:
+                    entry = with_field(entry, "location",
+                                       json.dumps(new["location"], ensure_ascii=False))
+                if "date" in edit:
+                    entry = with_field(entry, "date", new["date"])
+                if "featured" in edit:
+                    entry = with_field(entry, "featured", "true" if new["featured"] else None)
+                if "project" not in edit:
+                    entries[at] = entry
+                    continue
+                del entries[at]
+                target, name = new["project"], old["filename"]
+                taken = {n.lower() for n in sizes.setdefault(target, {})}
+                stem, ext = os.path.splitext(name)
+                n = 2
+                while name.lower() in taken:
+                    name, n = f"{stem}-{n}{ext}", n + 1
+                if name != old["filename"]:
+                    entry = with_field(entry, "filename", name)
+                there = parts[target][1]
+                if there:
+                    there[-1] = there[-1].rstrip("\n") + "\n\n"
+                there.append(entry.rstrip("\n") + "\n\n")
+                sizes[target][name] = sizes[old["project"]].pop(old["filename"])
+                for size in SIZES:
+                    src = os.path.join(WEB_ROOT, old["project"], size, old["filename"] + ".webp")
+                    if os.path.exists(src):
+                        move(src, os.path.join(WEB_ROOT, target, size, name + ".webp"))
+            for key, (first, entries) in parts.items():
+                texts[key] = first + "".join(entries)
+            for place in {site[pid]["location"] for pid in edits} | moved.keys():
+                if place in pins:
+                    places[place] = pins[place]
+            save_sizes(sizes)
+
+        count = len(edits)
+        what = f"{count} published photo{'s' if count != 1 else ''}" if count else \
+            f"{len(moved)} map pin{'s' if len(moved) != 1 else ''}"
+        uploaded = None
+        try:
+            self.change_site(apply, f"Update {what}\n")
+        except NotUploaded as e:  # saved here all the same
+            uploaded = e
+        with self.lock:
+            self.draft["edits"] = {pid: e for pid, e in self.draft.get("edits", {}).items()
+                                   if e != edits.get(pid)}
+            kept = {p["location"] for p in self.captioned()} | self.moved_pins().keys()
+            self.draft["places"] = {place: pin for place, pin in
+                                    self.draft["places"].items() if place in kept}
+            self.save()
+        if uploaded:
+            raise uploaded
+        return {"photos": count, "pins": len(moved)}
+
+    def change_site(self, apply, message):
+        """Let apply(places, texts, move) edit the site's data, commit and upload it.
+
+        texts is {project: its YAML}; everything is put back if anything fails.
+        """
         with self.lock:
             self.check_editable()
             if self.draft["committed"]:
@@ -476,47 +688,47 @@ class Desk:
             if self.sync_main():
                 raise DeskError("There are earlier changes on this Mac that aren't "
                                 "on GitHub yet. Publish or push those first.")
-            data = [PLACES_PATH] + [os.path.join(DATA_DIR, p["key"] + ".yml")
-                                    for p in projects()]
+            files = {p["key"]: os.path.join(DATA_DIR, p["key"] + ".yml") for p in projects()}
+            data = [PLACES_PATH, SIZES_PATH, *files.values()]
             if git("status", "--porcelain", "--", *data).strip():
-                raise DeskError("Some caption files have unsaved edits. "
+                raise DeskError("Some of the site's photo lists have unsaved edits. "
                                 "Commit those first.")
             before = {path: read_text(path) for path in data}
-            count = 0
+            moves = []
+
+            def move(src, dest):
+                if os.path.exists(dest):
+                    raise DeskError(f"{os.path.basename(dest)} is already there.")
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                os.rename(src, dest)
+                moves.append((src, dest))
+
             try:
-                places = load_places()
-                for old, new in changes.items():
-                    pin = places.pop(old, None)
-                    if new not in places:
-                        pin = street_slip(new)[1] or pin
-                        if pin is not None:
-                            places[new] = pin
-                for path in data[1:]:
-                    lines = before[path].splitlines(keepends=True)
-                    for i, line in enumerate(lines):
-                        old = caption_of(line)
-                        if old in changes:
-                            head = line[:line.index("location:")]
-                            lines[i] = (f"{head}location: "
-                                        f"{json.dumps(changes[old], ensure_ascii=False)}\n")
-                            count += 1
-                    with open(path, "w", encoding="utf-8") as fh:
-                        fh.write("".join(lines))
+                places, texts = load_places(), {k: before[f] for k, f in files.items()}
+                result = apply(places, texts, move)
                 write_json(PLACES_PATH, places)
-                git("commit", "-q", "-F", "-", "--only", "--", *data,
-                    stdin=f"Fix {len(changes)} photo "
-                          f"caption{'s' if len(changes) > 1 else ''}\n")
+                for key, text in texts.items():
+                    with open(files[key], "w", encoding="utf-8") as fh:
+                        fh.write(text)
+                paths = data + [p for pair in moves for p in pair]
+                git("add", "-A", "--", *paths)
+                git("commit", "-q", "-F", "-", "--only", "--", *paths, stdin=message)
             except Exception:
+                for src, dest in reversed(moves):
+                    os.rename(dest, src)
                 for path, text in before.items():
                     with open(path, "w", encoding="utf-8") as fh:
                         fh.write(text)
+                subprocess.run(["git", "reset", "-q", "--", *data,
+                                *[p for pair in moves for p in pair]],
+                               cwd=REPO, capture_output=True)
                 raise
             try:
-                git("push", "-q", "origin", "main", timeout=300)
+                git("push", "-q", "origin", "main", timeout=600)
             except DeskError as e:
-                raise DeskError("The captions are fixed on this Mac but couldn't be "
-                                f"uploaded. They'll go live with your next publish. {e}")
-            return {"captions": len(changes), "photos": count}
+                raise NotUploaded("The changes are saved on this Mac but couldn't be "
+                                  f"uploaded. They'll go live with your next publish. {e}")
+            return result
         finally:
             self.publishing = {"phase": "idle"}
 
@@ -688,6 +900,9 @@ class Desk:
             dup, pins = self.duplicates(sizes), self.pins()
             asked, odd = self.doubts(pins)
             looking = sorted(self.looking)
+            published = [{**p, "status": "ready", "picked": False, "duplicate": False,
+                          "pin": pins.get(p["location"])} for p in self.site().values()]
+            moved = sorted(self.moved_pins())
             photos = [{**{k: p.get(k) for k in (
                 "id", "filename", "project", "location", "date", "featured",
                 "status", "picked")},
@@ -703,7 +918,8 @@ class Desk:
         recent = list(dict.fromkeys(
             p["location"] for p in reversed(photos) if p["location"]))
         places = recent + [p for p in used_places() if p not in recent]
-        return {"photos": photos, "projects": listed, "places": places,
+        return {"photos": photos, "published": published, "movedPins": moved,
+                "projects": listed, "places": places,
                 "publishing": publishing,
                 "waiting": waiting, "skipped": self.skipped,
                 "storage": storage, "questions": asked, "odd": odd,
@@ -748,8 +964,11 @@ class Desk:
                     self.draft["places"][p["location"]] = changes["pin"]
                 if changes.get("keepBoth"):
                     self.rename(p)
-            if "project" in changes:
+            if "project" in changes and photos:
                 self.draft["last_project"] = changes["project"]
+            if "featured" in changes:
+                changes["featured"] = bool(changes["featured"])
+            self.edit_site(ids, changes)
             self.save()
 
     def rename(self, photo):
@@ -1016,7 +1235,7 @@ class Desk:
                 "check": f"{base}/assets/photography_web/{first['project']}/600/"
                          f"{quote(first['filename'])}.webp"}
             self.draft["photos"] = [p for p in self.draft["photos"] if p["id"] not in ids]
-            kept = {p["location"] for p in self.draft["photos"]}
+            kept = {p["location"] for p in self.captioned()} | self.moved_pins().keys()
             self.draft["places"] = {place: pin for place, pin in
                                     self.draft["places"].items() if place in kept}
             self.draft["questions"] = {place: q for place, q in self.draft.get(
@@ -1112,7 +1331,10 @@ class DeskHandler(Handler):
             return self.json({"app": "photo-desk", "repo": REPO})
         m = re.fullmatch(r"/photo/([0-9a-f]{16})/(600|1600)", path)
         if m:
-            return self.reply_file(os.path.join(DRAFT_WEB, m[1], m[2], "photo.webp"))
+            shot = desk.site_cache[1].get(m[1])
+            return self.reply_file(os.path.join(
+                WEB_ROOT, shot["project"], m[2], shot["filename"] + ".webp") if shot
+                else os.path.join(DRAFT_WEB, m[1], m[2], "photo.webp"))
         m = re.fullmatch(r"/published/([\w-]+)/([^/]+)", path)
         if m:
             found = inside(WEB_ROOT, f"{m[1]}/600/{unquote(m[2])}.webp")
@@ -1160,6 +1382,11 @@ class DeskHandler(Handler):
             elif url.path == "/api/answer":
                 self.json(desk.answer(body["place"], body["answer"],
                                       int(body.get("choice", 0))))
+            elif url.path == "/api/update-site":
+                self.json(desk.update_site())
+            elif url.path == "/api/undo-edits":
+                desk.undo_edits()
+                self.json({"ok": True})
             elif url.path == "/api/captions":
                 self.json({"fixes": desk.check_captions()})
             elif url.path == "/api/fix-captions":

@@ -165,6 +165,10 @@
   .place .thumbs > img { border-radius: 5px; }
   .place .fix { align-items: baseline; margin-bottom: 6px; } .place input[type=text] { width: 100%; }
   #again { text-align: left; overflow-wrap: anywhere; } #again[hidden] { display: none; }
+  #siteTools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; flex-basis: 100%; }
+  #siteTools select, #siteTools input { padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: inherit; font: inherit; }
+  #siteTools[hidden], #storage[hidden], .keys[hidden], .mark[hidden] { display: none; }
+  .card.changed .where::before { content: "Changed "; color: #1c7c43; font-weight: 700; }
   dialog.wide { width: min(680px, calc(100vw - 32px)); max-width: none; }
   .places { outline: 0; max-height: 56vh; overflow: auto; margin: 0 0 16px; border-top: 1px solid var(--line); }
   .place { padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -220,21 +224,27 @@
 </header>
 
 <main id="main" class="empty">
-  <section id="blank" hidden>
-    <h2>Drop photos here</h2>
-    <p>Drag exported photos or a whole folder from Finder. The desk works on copies, so your originals stay as they are.</p>
-    <p>Folders named after a project or a place, like “Lloyd Lake, Golden Gate Park”, fill in those details for you.</p>
-    <div class="row" style="margin:0"><button class="btn" id="choose">Choose photos</button><button class="btn" id="chooseFolders">Choose folders</button></div>
-  </section>
   <section id="work" hidden>
     <div id="tools">
-      <div class="views" role="group" aria-label="Show"><button id="viewAll"></button><button id="viewPicks"></button></div>
+      <div class="views" role="group" aria-label="Show"><button id="viewAll"></button><button id="viewPicks"></button><button id="viewPublished"></button></div>
       <button class="link" id="all">Select all</button>
       <button class="link" id="none">Clear selection</button>
       <button class="link" id="captions">Check published captions</button>
-      <span class="keys"><kbd>←→↑↓</kbd> move <kbd>P</kbd> pick <kbd>L</kbd> last location <kbd>Space</kbd> large <kbd>Enter</kbd> caption <kbd>⌫</kbd> remove <kbd>⌘Z</kbd> undo</span>
+      <div id="siteTools" hidden>
+        <label>Project <select id="siteProject"></select></label>
+        <input type="search" id="siteSearch" placeholder="Search captions" aria-label="Search published captions">
+        <span id="siteCount" role="status"></span>
+        <button class="link" id="undoFixes">Undo all changes</button>
+      </div>
+      <span class="keys" id="deskKeys"><kbd>←→↑↓</kbd> move <kbd>P</kbd> pick <kbd>L</kbd> last location <kbd>Space</kbd> large <kbd>Enter</kbd> caption <kbd>⌫</kbd> remove <kbd>⌘Z</kbd> undo</span>
       <div id="storage"><div class="track" aria-hidden="true"><i id="used"></i><i id="adding"></i></div><p id="storageText"></p></div>
     </div>
+    <section id="blank" hidden>
+      <h2>Drop photos here</h2>
+      <p>Drag exported photos or a whole folder from Finder. The desk works on copies, so your originals stay as they are.</p>
+      <p>Folders named after a project or a place, like “Lloyd Lake, Golden Gate Park”, fill in those details for you.</p>
+      <div class="row" style="margin:0"><button class="btn" id="choose">Choose photos</button><button class="btn" id="chooseFolders">Choose folders</button></div>
+    </section>
     <div id="sheet" role="listbox" aria-multiselectable="true" aria-label="Photos to publish"></div>
   </section>
   <aside id="side" hidden>
@@ -244,7 +254,7 @@
         <p id="dupText"></p>
         <button class="btn" id="keep">It’s a different photo, keep both</button>
       </div>
-      <fieldset class="field"><legend>Project</legend><div id="projects"></div></fieldset>
+      <fieldset class="field"><legend>Project</legend><div id="projects"></div><p class="hint" id="coverNote" hidden></p></fieldset>
       <div class="field">
         <label for="location">Location</label>
         <div class="combo"><input type="text" id="location" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="locationList"><ul id="locationList" role="listbox" hidden></ul></div>
@@ -340,7 +350,15 @@ function problem(p) {
 const picks = () => state.photos.filter(p => p.picked);
 // what gets published: the picks, or everything when nothing is picked
 const going = () => { const list = picks(); return list.length ? list : state.photos; };
-const shown = () => view === 'picks' ? picks() : state.photos;
+// photos already on the site are shown in the same grid, as a view of their own
+const pool = () => view === 'published' ? state.published : state.photos;
+const everyone = () => [...state.photos, ...state.published];
+const changed = () => state.published.filter(p => p.changed);
+let onlyProject = '', wanted = '';
+const shown = () => view === 'picks' ? picks() : view !== 'published' ? state.photos
+  : state.published.filter(p => (!onlyProject || p.was.project === onlyProject || (onlyProject === '*' && p.changed))
+    && wanted.toLowerCase().split(/\s+/).every(w => `${p.was.location} ${p.filename}`.toLowerCase().includes(w)))
+    .sort((a, b) => b.was.date.localeCompare(a.was.date));   // by what's on the site, so cards hold still while edited
 
 const longDate = iso => iso ? new Date(iso + 'T12:00').toLocaleDateString(undefined,
   { day: 'numeric', month: 'short', year: 'numeric' }) : 'No date';
@@ -348,17 +366,33 @@ const longDate = iso => iso ? new Date(iso + 'T12:00').toLocaleDateString(undefi
 /* ---- drawing ---- */
 function render() {
   const any = state.photos.length > 0, picked = picks().length;
-  if (!picked) view = 'all';
-  const photos = shown(), leaving = going(), isGoing = new Set(leaving.map(p => p.id));
+  if (!picked && view === 'picks') view = 'all';
+  const onSite = view === 'published', fixes = changed().length + state.movedPins.length;
+  const photos = shown(), leaving = going(), isGoing = new Set((onSite ? photos : leaving).map(p => p.id));
   selected = new Set(photos.map(p => p.id).filter(id => selected.has(id)));
-  $('viewAll').textContent = `All ${state.photos.length}`;
+  $('viewAll').textContent = `Desk ${state.photos.length}`;
+  $('viewPublished').textContent = `Published ${state.published.length}`;
+  $('viewPublished').setAttribute('aria-pressed', onSite);
   $('viewPicks').textContent = `Picks ${picked}`;
   $('viewPicks').disabled = !picked;
   $('viewAll').setAttribute('aria-pressed', view === 'all');
   $('viewPicks').setAttribute('aria-pressed', view === 'picks');
-  $('blank').hidden = any || uploading > 0;
-  $('work').hidden = $('side').hidden = !any;
-  $('main').classList.toggle('empty', !any);
+  $('blank').hidden = onSite || any || uploading > 0;
+  $('side').hidden = !onSite && !any;
+  $('main').classList.toggle('empty', !onSite && !any);
+  $('work').hidden = false;
+  $('siteTools').hidden = !onSite;
+  $('storage').hidden = $('deskKeys').hidden = onSite || !any;
+  $('all').hidden = $('none').hidden = !onSite && !any;
+  $('sheet').setAttribute('aria-label', onSite ? 'Published photos' : 'Photos to publish');
+  if (onSite) {
+    const was = $('siteProject').value;
+    $('siteProject').replaceChildren(new Option('All projects', ''), ...state.projects.map(p => new Option(p.title, p.key)),
+      ...changed().length || was === '*' ? [new Option(`Changed (${changed().length})`, '*')] : []);
+    $('siteProject').value = onlyProject;
+    $('siteCount').textContent = photos.length ? '' : 'No photos match.';
+    $('undoFixes').hidden = !fixes;
+  }
 
   const seen = new Set();
   photos.forEach((p, i) => {
@@ -393,10 +427,25 @@ function render() {
       summary.append(' · ', b);
     }
   }
+  if (fixes && !onSite) {
+    const b = el('button', `${plural(fixes, 'fix').replace('fixs', 'fixes')} to published photos`);
+    b.className = 'link';
+    b.onclick = () => setView('published');
+    summary.append(summary.childNodes.length ? ' · ' : '', b);
+  }
   const busy = state.publishing.phase === 'working';
+  $('preview').hidden = onSite;
   $('publish').textContent = state.waiting ? 'Finish uploading' : any ? `Publish ${plural(leaving.length, 'photo')}` : 'Publish';
   $('publish').disabled = busy || uploading > 0 ||
     (!state.waiting && (!any || stuck.length > 0 || waiting));
+  if (onSite && !state.waiting) {
+    const bad = changed().some(p => !p.location || !p.date);
+    $('publish').textContent = 'Update my site';
+    $('publish').disabled = busy || !fixes || bad;
+    summary.textContent = bad ? 'Every photo needs a location and a date.'
+      : changed().length ? `${plural(changed().length, 'photo')} changed, not on your site yet`
+      : fixes ? `${plural(fixes, 'pin')} moved, not on your site yet` : 'Select a published photo to change it';
+  }
   $('preview').disabled = busy || !leaving.some(p => p.status === 'ready');
   drawSide();
   drawStorage();
@@ -420,7 +469,9 @@ function drawCard(card, p, isGoing) {
   const [frame, star, where, what, mark] = card.children, issue = isGoing ? problem(p) : '';
   mark.setAttribute('aria-label', p.picked ? 'Remove from picks' : 'Pick this photo');
   mark.setAttribute('aria-pressed', p.picked);
+  mark.hidden = view === 'published';
   card.classList.toggle('picked', p.picked);
+  card.classList.toggle('changed', Boolean(p.changed));
   card.setAttribute('aria-selected', selected.has(p.id));
   if (p.status === 'ready' && !frame.querySelector('img')) {
     const img = new Image();
@@ -459,6 +510,7 @@ function drawStorage() {
 
 /* ---- picking ---- */
 function togglePick(ids) {
+  if (view === 'published') return;
   const list = state.photos.filter(p => ids.includes(p.id));
   if (!list.length) return;
   const picked = !list.every(p => p.picked);
@@ -472,6 +524,7 @@ function togglePick(ids) {
 
 function setView(name) {
   view = name;
+  selected = new Set();
   if (!shown().some(p => p.id === cursor)) cursor = anchor = null;
   render();
   scrollTo(0, 0);
@@ -504,6 +557,7 @@ function drawLarge() {
   const src = `/photo/${p.id}/1600`;
   if (ready && img.getAttribute('src') !== src) { img.src = src; img.alt = p.filename; }
   $('largeText').textContent = `${at + 1} of ${list.length} · ${p.location || p.filename}`;
+  $('largePick').hidden = view === 'published';
   $('largePick').textContent = p.picked ? '✓ Picked' : 'Pick (P)';
   $('largePick').setAttribute('aria-pressed', p.picked);
   for (const near of [list[at + 1], list[at - 1]]) if (near?.status === 'ready') new Image().src = `/photo/${near.id}/1600`;
@@ -526,7 +580,7 @@ function pick(id, e) {
   (largeOpen() ? $('large') : cards.get(id))?.focus({ preventScroll: true });
 }
 
-const chosen = () => state.photos.filter(p => selected.has(p.id));
+const chosen = () => pool().filter(p => selected.has(p.id));
 const shared = key => {
   const values = new Set(chosen().map(p => p[key]));
   return values.size === 1 ? [...values][0] : undefined;
@@ -556,7 +610,12 @@ function drawSide() {
       return label;
     }));
   }
-  box.querySelectorAll('input').forEach(r => { r.checked = r.value === current; });
+  const onSite = view === 'published', covers = list.filter(p => p.cover);
+  box.querySelectorAll('input').forEach(r => { r.checked = r.value === current; r.disabled = covers.length > 0; });
+  $('coverNote').hidden = !covers.length;
+  $('coverNote').textContent = list.length === 1 ? 'This is its project’s cover photo, so it has to stay there.'
+    : `${covers[0]?.filename} is a cover photo, so these can’t be moved together.`;
+  $('remove').hidden = onSite;
 
   const ids = list.map(p => p.id);
   for (const key of ['location', 'date']) {
@@ -622,7 +681,7 @@ function drawPin() {
 function setPin(at, note = '') {
   const pin = at ? { lat: at.lat, lng: at.lng } : {}, place = shared('location');
   pinNote = note;
-  edit({ pin }, state.photos.filter(p => p.location === place).map(p => p.id));
+  edit({ pin }, everyone().filter(p => p.location === place).map(p => p.id));
 }
 
 $('findPin').onclick = async () => {
@@ -648,7 +707,7 @@ $('streets').onclick = () => {
 
 /* ---- editing ---- */
 async function edit(changes, ids = [...selected]) {
-  for (const p of state.photos) if (ids.includes(p.id)) Object.assign(p, changes);
+  for (const p of everyone()) if (ids.includes(p.id)) Object.assign(p, changes);
   if (changes.location) state.lastLocation = changes.location;
   if ('picked' in changes) state.storage.adding = going().length * state.storage.each;   // exact sizes follow
   render();
@@ -709,7 +768,7 @@ combo('location', () => state.places);
 // find a new place's pin in the background; doubts turn up under "places to check"
 async function lookUp(place) {
   while (editing) await new Promise(done => setTimeout(done, 50));   // the caption is saved first
-  const photo = state.photos.find(p => p.location === place);
+  const photo = everyone().find(p => p.location === place);
   if (!photo || photo.pin || state.questions[place]) return;
   try { await api('/api/look', { place }); } catch (e) { return toast(e.message); }
   refresh();
@@ -748,6 +807,7 @@ $('featured').onchange = e => edit({ featured: e.target.checked });
 $('keep').onclick = () => edit({ keepBoth: true }, chosen().filter(p => p.duplicate).map(p => p.id));
 
 async function removeSelected() {
+  if (view === 'published') return toast('Published photos can be changed here, but not removed.');
   const ids = [...selected];
   if (!ids.length) return;
   document.activeElement.blur();
@@ -766,6 +826,7 @@ async function removeSelected() {
 }
 
 async function undoRemove() {
+  if (view === 'published') return;
   try {
     const { ids } = await api('/api/restore', {});
     if (!ids.length) return toast('Nothing to undo.');
@@ -802,7 +863,7 @@ document.addEventListener('keydown', e => {
   if ($('dialog').open || !state || e.target.matches('input') || e.target.closest('#pinMap')) return;
   const command = e.metaKey || e.ctrlKey;
   if (command && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); if (!e.repeat) undoRemove(); }
-  else if (!state.photos.length) return;
+  else if (!shown().length) return;
   else if (command && e.key === 'a') { e.preventDefault(); $('all').click(); }
   else if (command || e.altKey) return;
   else if (e.key.startsWith('Arrow')) { e.preventDefault(); move(e.key, e.shiftKey); }
@@ -816,6 +877,15 @@ document.addEventListener('keydown', e => {
 });
 $('viewAll').onclick = () => setView('all');
 $('viewPicks').onclick = () => setView('picks');
+$('viewPublished').onclick = () => setView('published');
+$('siteProject').onchange = e => { onlyProject = e.target.value; render(); };
+$('siteSearch').oninput = e => { wanted = e.target.value.trim(); render(); };
+$('undoFixes').onclick = () => openDialog('Undo all changes?', [el('p', 'Your published photos go back to how they are on your site.')],
+  [['Cancel', closeDialog], ['Undo changes', async () => {
+    try { await api('/api/undo-edits', {}); } catch (e) { toast(e.message); }
+    closeDialog();
+    refresh();
+  }, true]]);
 $('largeClose').onclick = closeLarge;
 $('largePick').onclick = () => { togglePick([cursor]); $('large').focus(); };
 $('largeBack').onclick = () => { move('ArrowLeft'); $('large').focus(); };
@@ -957,7 +1027,7 @@ function questionBox(place, done) {
     b.onclick = () => reply(answer, choice);
     row.append(b);
   };
-  const count = place => state.photos.filter(p => p.location === place).length;
+  const count = place => [...state.photos, ...changed()].filter(p => p.location === place).length;
   if (!q) {
     text.textContent = `${odd} Is it right?`;
     button('Yes, it’s right', 'right');
@@ -1038,7 +1108,7 @@ function placeList(names, photos, redraw) {
       ask.replaceChildren();
       describe(note);
       if (placeRow === row && !placeMap.getContainer().hidden) showPlaceMap(row);
-      await edit({ pin: row.pin }, state.photos.filter(p => p.location === name).map(p => p.id));
+      await edit({ pin: row.pin }, everyone().filter(p => p.location === name).map(p => p.id));
     };
     row.find = async open => {
       find.disabled = true;
@@ -1133,7 +1203,31 @@ $('captions').onclick = async () => {
     }, true]]);
 };
 
-$('publish').onclick = () => openPublish();
+$('publish').onclick = () => view === 'published' && !state.waiting ? openUpdate() : openPublish();
+
+/* ---- changes to published photos ---- */
+function openUpdate(keep = []) {
+  const list = changed(), title = key => state.projects.find(p => p.key === key)?.title || key;
+  const moves = state.projects.map(p => [p, list.filter(x => x.project === p.key && x.was.project !== p.key).length])
+    .filter(([, n]) => n).map(([p, n]) => `${plural(n, 'photo')} moved to ${p.title}`);
+  const count = (key, text) => { const n = list.filter(p => p[key] !== p.was[key]).length; return n ? [`${plural(n, 'photo')} with a new ${text}`] : []; };
+  const lines = [...moves, ...count('location', 'location'), ...count('date', 'date'),
+    ...count('featured', 'Selected Moments setting'), ...state.movedPins.length ? [`${plural(state.movedPins.length, 'map pin')} moved or added`] : []];
+  const names = [...new Set([...keep, ...list.filter(p => !p.pin).map(p => p.location), ...unsurePlaces(list)])]
+    .filter(place => list.some(p => p.location === place));
+  openDialog('Update your site?', [listOf(lines), el('p', 'This changes your public site.'),
+    ...names.length ? placeList(names, list, redrawer(names, openUpdate)) : []],
+    [['Cancel', closeDialog], ['Update my site', async () => {
+      $('dialogRow').querySelectorAll('button').forEach(b => { b.disabled = true; });
+      try {
+        await api('/api/update-site', {});
+        onlyProject = onlyProject === '*' ? '' : onlyProject;
+        openDialog('Site updated', [el('p', 'Your changes are uploaded. They show on your site in a few minutes.')], [['Done', closeDialog, true]]);
+      } catch (e) { openDialog('Site not updated', [el('p', e.message)], [['Close', closeDialog, true]]); }
+      refresh();
+    }, true]]);
+}
+
 function openPublish(keep = []) {
   if (state.waiting) return startPublish([]);
   const leaving = going(), rest = state.photos.length - leaving.length;
